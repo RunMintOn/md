@@ -31,12 +31,16 @@ type tab struct {
 	mode         int
 	width        float32
 	scroll       ui.ScrollState
+	splitScroll  ui.ScrollState
 	sourcePane   ui.Handle
 	mixedScroll  ui.ScrollState
 	sourceScroll float64
 	mixed        *mixedEdit
 	parse        *parser.Document
 	parseTail    *parser.Document
+	lastEdit     int
+	reading      readingState
+	restoreY     *float64
 }
 
 func (t *tab) name() string {
@@ -54,13 +58,18 @@ func (t *tab) dirty() bool {
 }
 
 type application struct {
-	win     *mygo.Window
-	tabs    []*tab
-	active  *tab
-	drawing drawing
-	status  string
-	busy    bool
-	closing bool
+	win            *mygo.Window
+	tabs           []*tab
+	active         *tab
+	revealTab      *tab
+	drawing        drawing
+	status         string
+	busy           bool
+	closing        bool
+	outline        bool
+	zoom           int
+	session        string
+	markdownNoWrap bool
 }
 
 func main() {
@@ -79,13 +88,21 @@ func main() {
 		}
 	})
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		if app.closing || app.win == nil || !app.hasDrafts() {
+		if app.closing || app.win == nil {
 			return
 		}
-		e.PreventDefault()
-		app.requestClose(nil, true)
+		if app.hasDrafts() {
+			e.PreventDefault()
+			app.requestClose(nil, true)
+		} else {
+			app.saveSession()
+		}
 	})
 	mygo.App.WhenReady(func() {
+		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
+			app.session = filepath.Join(dir, "workspace.json")
+			app.restoreSession()
+		}
 		app.openFiles(os.Args[1:])
 		app.window()
 	})
@@ -104,6 +121,7 @@ func (a *application) window() {
 	}
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: appName, Width: 1080, Height: 750, MinWidth: 520, MinHeight: 360,
+		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 18, Y: 12},
 		StateKey: "editor", Content: ui.View(a.view),
 	})
 	a.win.OnFocus(func() {
@@ -112,13 +130,18 @@ func (a *application) window() {
 		}
 	})
 	a.win.OnClose(func(e *mygo.CloseEvent) {
-		if !a.closing && a.hasDrafts() {
-			e.PreventDefault()
-			a.requestClose(nil, false)
+		if !a.closing {
+			if a.hasDrafts() {
+				e.PreventDefault()
+				a.requestClose(nil, false)
+			} else {
+				a.saveSession()
+			}
 		}
 	})
 	a.win.OnClosed(func() {
 		a.win, a.active, a.tabs = nil, nil, nil
+		a.revealTab = nil
 		a.closing = false
 	})
 	a.update()
@@ -136,9 +159,10 @@ func (a *application) hasDrafts() bool {
 
 func (a *application) add(data []byte, path string) {
 	d := newDocument(path, data)
-	d.source.OnInput = func(ev ui.InputEvent) bool { return pasteImage(d, &d.source, ev) }
 	a.drawing.configure(d)
 	t := &tab{doc: d, width: 50}
+	d.source.OnInput = func(ev ui.InputEvent) bool { return pasteImage(d, &d.source, ev) }
+	t.setupReading()
 	a.tabs = append(a.tabs, t)
 	a.selectTab(t)
 }
@@ -156,7 +180,7 @@ func (a *application) selectTab(t *tab) {
 	if a.active != nil {
 		a.active.flushMixed()
 	}
-	a.active, a.status = t, ""
+	a.active, a.revealTab, a.status = t, t, ""
 	a.update()
 }
 
@@ -194,6 +218,7 @@ func (a *application) openFiles(paths []string) {
 		}
 		if i := a.indexPath(abs); i >= 0 {
 			a.selectTab(a.tabs[i])
+			a.noteRecent(abs)
 			continue
 		}
 		data, err := os.ReadFile(abs)
@@ -208,6 +233,7 @@ func (a *application) openFiles(paths []string) {
 			}
 		}
 		a.add(data, abs)
+		a.noteRecent(abs)
 	}
 	a.update()
 }
@@ -261,125 +287,159 @@ func pasteImage(d *document, state *editor.State, ev ui.InputEvent) bool {
 }
 
 func (a *application) view(c *ui.Context) {
-	if a.active == nil {
+	a.workspaceShortcuts(c)
+	t := a.active
+	if t == nil {
 		return
 	}
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Padding(6, 10).Children(func() {
-			ui.Button(c.Key("new"), "+").Label("New Markdown tab").OnClick(func() { a.add(nil, "") })
-			ui.Button(c.Key("open"), "Open…").OnClick(a.pick)
-			ui.Button(c.Key("diff"), "New Diff").OnClick(a.newDiff)
-		})
-		ui.ScrollHorizontal(c.Key("tabs")).FillWidth().Children(func() {
-			ui.Row(c).FillWidth().Gap(3).Padding(2, 10, 6).Children(func() {
-				for _, t := range a.tabs {
-					tc := c.Key(t)
-					ui.Row(tc).AlignItems(ui.Center).Gap(1).Children(func() {
-						label := t.name()
-						if t.dirty() {
-							label += " •"
-						}
-						if t == a.active {
-							ui.PrimaryButton(tc.Key("activate"), label)
-						} else {
-							ui.Button(tc.Key("activate"), label).OnClick(func() { a.selectTab(t) })
-						}
-						ui.Button(tc.Key("close"), "×").Label("Close " + t.name()).OnClick(func() { a.requestClose(t, false) })
-					})
-				}
-			})
-		})
-		t := a.active
+	style := lightEditorStyle
+	if c.Theme().Dark {
+		style = darkEditorStyle
+	}
+	c.SetTheme(&style.ui)
+	window := ui.Column(c).Fill()
+	if files := window.DroppedFiles(); len(files) > 0 {
+		a.openDropped(files)
+		t = a.active
+	}
+	window.Children(func() {
+		a.toolbar(c, t, style)
+		a.tabStrip(c, style)
 		if t.doc != nil {
-			a.documentView(c.Key(t), t)
+			tc := c.Key(t)
+			ui.Column(tc).Fill().Children(func() {
+				if t.isReading() && t.reading.find.open {
+					t.findBar(tc, style)
+				}
+				ui.Row(tc.Key("workspace")).Fill().Children(func() {
+					w, _ := c.Size()
+					if a.outline {
+						t.outlineView(tc, style, outlineWidth(w))
+					}
+					a.documentView(tc, t, style, w-a.outlineWidth(w))
+				})
+			})
 		} else {
-			a.diffView(c.Key(t), t.diff)
+			a.diffView(c.Key(t), t.diff, style)
 		}
 		if a.status != "" {
-			ui.Text(c, a.status).Wrap().Padding(4, 12).FontSize(12).TextColor(c.Theme().TextMuted)
+			ui.Box(c).FillWidth().Height(1).Shrink(0).Background(style.ui.Border)
+			ui.Text(c, a.status).FillWidth().Background(style.chrome).Wrap().
+				Padding(6, 16).FontSize(12).TextColor(style.ui.TextMuted)
 		}
 	})
+	if window.FileDragOver() {
+		window.Border(1, style.ui.Focus)
+	}
+	if a.win != nil {
+		a.syncTitle()
+	}
 }
 
-func (a *application) documentView(c *ui.Context, t *tab) {
+func (t *tab) setMode(mode int) {
+	if t.mode == mode {
+		return
+	}
+	t.flushMixed()
+	if mode == previewMode {
+		t.lastEdit = t.mode
+		if !t.reading.previewVisited {
+			offset := t.reading.mixedTop
+			if !t.isReading() {
+				offset = t.topSourceOffset()
+			}
+			t.reading.reveal(offset)
+		}
+		t.reading.previewVisited = true
+	}
+	t.mode, t.mixed, t.sourceScroll = mode, nil, -1
+}
+
+func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, width float32) {
 	d := t.doc
-	ui.Row(c.Key("document-tools")).FillWidth().Padding(6, 10).Gap(8).AlignItems(ui.Center).Children(func() {
-		if ui.Segmented(c, &t.mode, "Source", "Mixed", "Preview", "Split").Label("Markdown view").Changed() {
-			t.flushMixed()
-			t.mixed = nil
-			t.sourceScroll = -1
-		}
-		ui.Button(c.Key("save"), "Save").Disabled(a.busy).OnClick(func() { a.requestSave(t, false) })
-		ui.Button(c.Key("find"), "Find").OnClick(func() { a.command(editor.Find) })
-	})
-	if d.conflict {
-		ui.Row(c.Key("conflict")).FillWidth().Padding(5, 10).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Changed on disk. Your draft is still here.").Wrap().Grow(1)
-			ui.Button(c, "Revert…").OnClick(func() { a.revert(t) })
-		})
-	}
-	source := func() {
-		editor.View(c.Key("source"), &d.source).Fill().Label("Markdown source").AutoFocus().Bind(&t.sourcePane)
-	}
-	preview := func() {
-		ui.Scroll(c.Key("preview")).Fill().TrackScroll(&t.scroll).Children(func() {
-			ui.Column(c).Padding(20, 24).FillWidth().AlignItems(ui.Center).Children(func() {
-				markdown.View(c, d.markdown(), &d.opts).FillWidth().MaxWidth(780)
+	width = readingWidth(width, t)
+	d.source.Theme, d.source.Font = style.sourceTheme(d.source.Buffer.Language()), a.editorFont()
+	d.source.SoftWrap = !a.markdownNoWrap
+	d.opts.Theme = style.readingTheme(a.zoom, width)
+	d.source.Placeholder = "Start writing…"
+	ui.Column(c.Key("document")).Fill().MinWidth(0).Children(func() {
+		if d.conflict {
+			ui.Row(c.Key("conflict")).FillWidth().Shrink(0).Background(style.ui.Warning.Alpha(.09)).
+				Padding(5, 16).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "Changed on disk. Your draft is still here.").Wrap().Grow(1)
+				ui.Button(c, "Revert…").OnClick(func() { a.revert(t) })
 			})
-		})
-	}
-	switch t.mode {
-	case mixedMode:
-		t.mixedView(c)
-	case previewMode:
-		preview()
-	case splitMode:
-		ui.SplitPercent(c, &t.width, func() {
-			source()
-			y := d.source.ScrollY()
-			if y != t.sourceScroll {
-				total := d.source.LineTop(d.source.Buffer.LineCount())
-				h := t.sourcePane.Bounds(c).H
-				t.scroll.Y = t.scroll.MaxY * float32(y/max(1, total-float64(h)))
-				t.sourceScroll = y
+		}
+		source := func() {
+			ui.Column(c.Key("source-pane")).Fill().Padding(12, 8, 0, 6).Background(style.source.Background).Children(func() {
+				edit := editor.View(c.Key("source"), &d.source).Fill().Label("Markdown source").AutoFocus().Bind(&t.sourcePane)
+				if t.restoreY != nil {
+					if edit.Bounds().H > 0 {
+						d.source.SetScrollY(*t.restoreY)
+						t.restoreY = nil
+						c.Invalidate()
+					} else {
+						c.Invalidate()
+					}
+				}
+			})
+		}
+		preview := func() {
+			inset := documentInset(width)
+			scroll := &t.scroll
+			if t.mode == splitMode {
+				scroll = &t.splitScroll
 			}
-		}, preview).Fill()
-	default:
-		source()
-	}
-	if a.win != nil {
-		a.syncTitle()
-	}
+			ui.Scroll(c.Key("preview")).Fill().Background(style.paper).TrackScroll(scroll).Children(func() {
+				ui.Column(c).Padding(26, inset, 40).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Column(c).FillWidth().MaxWidth(documentMeasure).Children(func() {
+						if d.source.Buffer.Len() == 0 {
+							ui.Text(c, "Nothing to preview yet.").FontSize(14).TextColor(style.ui.TextMuted)
+						} else {
+							t.reading.renderBase = 0
+							markdown.View(c, d.markdown(), &d.opts).FillWidth()
+						}
+					})
+				})
+			})
+		}
+		switch t.mode {
+		case mixedMode:
+			t.mixedView(c, style, width)
+		case previewMode:
+			preview()
+		case splitMode:
+			ui.SplitPercent(c, &t.width, func() {
+				source()
+				y := d.source.ScrollY()
+				if y != t.sourceScroll {
+					total := d.source.LineTop(d.source.Buffer.LineCount())
+					h := t.sourcePane.Bounds(c).H
+					t.splitScroll.Y = t.splitScroll.MaxY * float32(y/max(1, total-float64(h)))
+					t.sourceScroll = y
+				}
+			}, preview).Fill()
+		default:
+			source()
+		}
+	})
 }
 
-func (a *application) diffView(c *ui.Context, d *editor.DiffState) {
-	ui.Row(c.Key("diff-tools")).FillWidth().Padding(6, 10).Gap(10).AlignItems(ui.Center).Children(func() {
-		layout := 0
-		if d.Layout == editor.DiffUnified {
-			layout = 1
-		}
-		if ui.Segmented(c, &layout, "Split", "Unified").Label("Diff layout").Changed() {
-			d.Layout = []editor.DiffLayout{editor.DiffSplit, editor.DiffUnified}[layout]
-		}
-		show := !d.ExpandUnchanged
-		if ui.Checkbox(c, &show, "Fold unchanged").Changed() {
-			d.ExpandUnchanged = !show
-		}
-		ui.Checkbox(c, &d.Wrap, "Wrap")
-		if d.Layout == editor.DiffUnified {
-			if ui.Button(c, "Edit original").Clicked() {
-				d.Layout = editor.DiffSplit
+func (a *application) diffView(c *ui.Context, d *editor.DiffState, style *editorStyle) {
+	d.Theme, d.Font, d.LineHeight = &style.source, a.editorFont(), sourceLineHeight
+	if d.Layout == editor.DiffSplit {
+		ui.Row(c.Key("diff-legend")).FillWidth().Height(31).Shrink(0).AlignItems(ui.Center).
+			Background(style.strip).Children(func() {
+			for _, label := range []string{"Original", "Modified"} {
+				ui.Text(c, label).Grow(1).MinWidth(0).Padding(0, 15).FontSize(12).
+					FontWeight(550).TextColor(style.ui.TextMuted)
 			}
-		}
-	})
-	ui.Row(c.Key("diff-legend")).FillWidth().Padding(1, 12, 5).Children(func() {
-		ui.Text(c, "Original").Grow(1).FontSize(12).TextColor(c.Theme().TextMuted)
-		ui.Text(c, "Modified").Grow(1).FontSize(12).TextColor(c.Theme().TextMuted)
-	})
-	editor.DiffView(c, d).Fill().Label("Text comparison")
-	if a.win != nil {
-		a.syncTitle()
+		})
+		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(style.ui.Border)
 	}
+	ui.Column(c).Fill().Padding(8, 0, 0).Background(style.source.Background).Children(func() {
+		editor.DiffView(c, d).Fill().Label("Text comparison")
+	})
 }
 
 func (a *application) command(cmd editor.Command) {
@@ -390,9 +450,12 @@ func (a *application) command(cmd editor.Command) {
 	switch {
 	case t.diff != nil:
 		t.diff.Run(cmd)
-	case (t.mode == previewMode || t.mode == mixedMode) && (cmd == editor.Find || cmd == editor.FindReplace):
-		t.flushMixed()
-		t.mode, t.mixed = sourceMode, nil
+	case t.isReading() && cmd == editor.Find:
+		t.openReadingFind()
+	case t.isReading() && (cmd == editor.FindNext || cmd == editor.FindPrevious):
+		t.stepReadingFind(cmd == editor.FindPrevious)
+	case t.isReading() && cmd == editor.FindReplace:
+		t.setMode(sourceMode)
 		t.doc.source.Run(cmd)
 	case t.mode == previewMode || t.mode == mixedMode && t.mixed == nil:
 	case t.mode == mixedMode:
@@ -410,8 +473,7 @@ func (a *application) menu() *mygo.Menu {
 	view := func(m int) func() {
 		return func() {
 			if t := a.active; t != nil && t.doc != nil {
-				t.flushMixed()
-				t.mode, t.mixed, t.sourceScroll = m, nil, -1
+				t.setMode(m)
 				a.update()
 			}
 		}
@@ -423,6 +485,7 @@ func (a *application) menu() *mygo.Menu {
 			item("New Tab", "CmdOrCtrl+T", func() { a.add(nil, ""); a.window() }),
 			item("New Text Diff", "CmdOrCtrl+Shift+T", func() { a.newDiff(); a.window() }),
 			item("Open…", "CmdOrCtrl+O", a.pick),
+			{Role: mygo.RoleOpenRecent},
 			{Type: mygo.MenuItemSeparator},
 			item("Save", "CmdOrCtrl+S", func() { a.requestSave(a.active, false) }),
 			item("Save As…", "CmdOrCtrl+Shift+S", func() { a.requestSave(a.active, true) }),
@@ -440,11 +503,23 @@ func (a *application) menu() *mygo.Menu {
 			{Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll},
 			{Type: mygo.MenuItemSeparator},
 			item("Find…", "CmdOrCtrl+F", func() { a.command(editor.Find) }),
+			item("Find Next", "CmdOrCtrl+G", func() { a.command(editor.FindNext) }),
+			item("Find Previous", "CmdOrCtrl+Shift+G", func() { a.command(editor.FindPrevious) }),
 			item("Find and Replace…", "CmdOrCtrl+Alt+F", func() { a.command(editor.FindReplace) }),
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			item("Source", "CmdOrCtrl+1", view(sourceMode)), item("Mixed", "CmdOrCtrl+2", view(mixedMode)),
 			item("Preview", "CmdOrCtrl+3", view(previewMode)), item("Split", "CmdOrCtrl+4", view(splitMode)),
+			item("Toggle Preview", "CmdOrCtrl+Shift+V", a.togglePreview),
+			item("Toggle Outline", "CmdOrCtrl+Alt+1", a.toggleOutline),
+			{Type: mygo.MenuItemSeparator},
+			item("Zoom In", "CmdOrCtrl+Plus", func() { a.changeZoom(1) }),
+			item("Zoom Out", "CmdOrCtrl+-", func() { a.changeZoom(-1) }),
+			item("Actual Size", "CmdOrCtrl+0", a.resetZoom),
+		}},
+		{Label: "Tabs", Submenu: []*mygo.MenuItem{
+			item("Next Tab", "Ctrl+Tab", func() { a.cycleTab(1) }),
+			item("Previous Tab", "Ctrl+Shift+Tab", func() { a.cycleTab(-1) }),
 		}},
 		{Role: mygo.RoleWindowMenu},
 	})

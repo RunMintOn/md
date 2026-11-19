@@ -16,6 +16,97 @@ before = "readOnly: old || !d.Editable"
 if source.count(before) != 1:
     raise SystemExit("MyGo's Diff editor changed; review the two-sided editing patch.")
 target.write_text(source.replace(before, "readOnly: !d.Editable"))
+target = local / "ui/editor/lexers.go"
+source = target.read_text().replace(
+    """		if h <= 6 && (h == len(trimmed) || trimmed[h] == ' ' || trimmed[h] == '\\t') {
+			out.add(n, TokenHeading)""",
+    """		if h <= 6 && (h == len(trimmed) || trimmed[h] == ' ' || trimmed[h] == '\\t') {
+			out.add(indent, TokenText)
+			out.add(indent+h, TokenPunctuation)
+			out.add(n, TokenHeading)""",
+).replace(
+    "			out.add(i+run+end+run, TokenCode)",
+    """			out.add(i+run, TokenPunctuation)
+			out.add(i+run+end, TokenCode)
+			out.add(i+run+end+run, TokenPunctuation)""",
+).replace(
+    """			out.add(start, TokenText)
+			out.add(close+1, TokenLink)""",
+    """			out.add(start, TokenText)
+			out.add(i+1, TokenPunctuation)
+			out.add(close, TokenLink)
+			out.add(close+1, TokenPunctuation)""",
+).replace(
+    """				if end := strings.IndexByte(line[i:], q); end >= 0 {
+					out.add(i+end+1, TokenString)""",
+    """				if end := strings.IndexByte(line[i:], q); end >= 0 {
+					out.add(i+1, TokenPunctuation)
+					out.add(i+end, TokenLink)
+					out.add(i+end+1, TokenPunctuation)""",
+)
+target.write_text(source)
+target = local / "ui/markdown/view.go"
+source = target.read_text()
+source = source.replace(
+    "\tBlock func(c *ui.Context, d *parser.Document, i int) bool",
+    """\tBlock func(c *ui.Context, d *parser.Document, i int) bool
+	// ObserveBlock receives each laid out block for app navigation.
+	ObserveBlock func(*parser.Block, ui.Element)
+	// DecorateSpans styles rendered text at its byte offset within a block.
+	// Return nil to keep the original spans.
+	DecorateSpans func(*parser.Block, int, []ui.Span) []ui.Span""",
+)
+source = source.replace(
+    "\t\tst.fadeIn(el, b)",
+    """		if st.o.ObserveBlock != nil {
+			st.o.ObserveBlock(b, el)
+		}
+		st.fadeIn(el, b)""",
+)
+source = source.replace(
+    "\tps := p.pieces\n\tvar el ui.Element",
+    """	ps := p.pieces
+	if decorate := st.o.DecorateSpans; decorate != nil {
+		at := 0
+		copied := false
+		for k := range ps {
+			spans := ps[k].spans
+			if styled := decorate(st.doc.Block(i), at, spans); styled != nil {
+				if !copied {
+					ps = append([]piece(nil), ps...)
+					copied = true
+				}
+				ps[k].spans = styled
+			}
+			for _, span := range spans {
+				at += len(span.Text)
+			}
+		}
+	}
+	var el ui.Element""",
+)
+target.write_text(source)
+target = local / "ui/markdown/code.go"
+source = target.read_text().replace(
+    """			for k := range cs.chunks {
+				ch := &cs.chunks[k]
+				el := ui.RichText(c, ch.spans...)""",
+    """			at := 0
+			for k := range cs.chunks {
+				ch := &cs.chunks[k]
+				spans := ch.spans
+				if decorate := st.o.DecorateSpans; decorate != nil {
+					if styled := decorate(st.doc.Block(b.Index), at, spans); styled != nil {
+						spans = styled
+					}
+					for _, span := range ch.spans {
+						at += len(span.Text)
+					}
+					at++ // newline between chunks
+				}
+				el := ui.RichText(c, spans...)""",
+)
+target.write_text(source)
 shutil.copyfile("go.mod", build / "editor.mod")
 shutil.copyfile("go.sum", build / "editor.sum")
 subprocess.run([

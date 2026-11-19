@@ -13,6 +13,21 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+func TestHTMLSourceHighlightsAttributesSeparately(t *testing.T) {
+	const line = `<html lang="zh-CN"><head>`
+	d := newDocument("example.html", []byte(line))
+	tokens, _ := d.source.Buffer.Language().Tokenizer.Tokenize(line, 0, nil)
+	var start int
+	got := map[string]editor.TokenKind{}
+	for _, tok := range tokens {
+		got[line[start:tok.End]] = tok.Kind
+		start = tok.End
+	}
+	if got["html"] != editor.TokenTag || got["lang"] != editor.TokenAttribute || got[`"zh-CN"`] != editor.TokenString {
+		t.Fatalf("HTML tag and attribute tokens = %v", got)
+	}
+}
+
 func TestSaveImageAndProtectDraft(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "My Notes.md")

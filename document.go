@@ -43,15 +43,27 @@ type document struct {
 func newDocument(path string, data []byte) *document {
 	d := &document{path: path, saved: data, pending: make(map[string][]byte)}
 	d.source = newEditor(string(data))
-	d.source.Buffer.SetLanguage(editor.LanguageFor("file.md"))
+	d.source.Buffer.SetLanguage(documentLanguage(path))
 	d.text = d.source.Buffer.String()
 	d.version = d.source.Buffer.Version()
 	d.opts = markdown.Options{Extensions: markdownExtensions, LoadImage: d.loadImage}
 	return d
 }
 
+var htmlLanguage = editor.LanguageFor("file.html")
+
+func documentLanguage(path string) *editor.Language {
+	if editor.LanguageFor(path) == htmlLanguage {
+		return htmlLanguage
+	}
+	return editor.LanguageFor("file.md")
+}
+
 func newEditor(text string) editor.State {
-	return editor.State{Buffer: editor.NewBuffer(text), SoftWrap: true, NoScrollPastEnd: true}
+	return editor.State{
+		Buffer: editor.NewBuffer(text), SoftWrap: true, NoScrollPastEnd: true,
+		Font: sourceFont, LineHeight: sourceLineHeight,
+	}
 }
 
 func (d *document) name() string {
@@ -141,6 +153,7 @@ func (d *document) save(path string, overwrite bool) error {
 	d.mu.Lock()
 	d.path = path
 	d.mu.Unlock()
+	d.source.Buffer.SetLanguage(documentLanguage(path))
 	if src != d.source.Buffer.String() {
 		d.source.Buffer.Set(src)
 	}

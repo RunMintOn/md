@@ -80,6 +80,7 @@ func (a *application) save(win *mygo.Window, t *tab, as bool) bool {
 			}
 			if err == nil {
 				a.status = "Saved " + filepath.Base(path)
+				a.noteRecent(path)
 			}
 			a.update()
 		})
@@ -170,6 +171,7 @@ func (a *application) requestClose(t *tab, quit bool) {
 		}
 		mygo.RunOnMain(func() {
 			if t == nil {
+				a.saveSession()
 				a.closing = true
 				if quit {
 					mygo.App.Quit()
