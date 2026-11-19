@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "esbuild renderer/pele.js renderer/math.js --bundle --minify --format=iife --target=safari16 --legal-comments=linked --outdir=assets"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.0",
+    "mathjax-full": "3.2.2",
+    "pele": "1.13.0"
+  }
+}
