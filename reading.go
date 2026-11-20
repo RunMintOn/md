@@ -35,21 +35,21 @@ type readingFind struct {
 }
 
 type readingState struct {
-	doc            *parser.Document
-	version        uint64
-	headings       []heading
-	find           readingFind
-	renderBase     int
-	mixedTop       int
-	mixedTopY      float32
-	outlineAt      int
-	target         int
-	pending        bool
-	previewVisited bool
-	matchColor     ui.Color
+	previewViewport ui.Rect
+	doc             *parser.Document
+	version         uint64
+	headings        []heading
+	find            readingFind
+	outlineAt       int
+	target          int
+	pending         bool
+	previewAnchor   int
+	alignPreview    bool
+	alignY          *float32
+	matchColor      ui.Color
 }
 
-func (t *tab) isReading() bool { return t.mode == previewMode || t.mode == mixedMode }
+func (t *tab) isReading() bool { return t.mode == previewMode }
 
 func (t *tab) readingIndex() *parser.Document {
 	r := &t.reading
@@ -79,7 +79,15 @@ func (r *readingState) reveal(offset int) { r.target, r.pending = offset, true }
 func (t *tab) setupReading() {
 	r := &t.reading
 	t.doc.opts.ObserveBlock = func(b *parser.Block, el ui.Element) {
-		start := r.renderBase + b.Start
+		start := b.Start
+		if t.mode == previewMode && r.alignPreview && start == r.previewAnchor {
+			bounds, viewport := el.Bounds(), r.previewViewport
+			if bounds.W > 0 && viewport.H > 0 {
+				y := max(0, t.scroll.Y+bounds.Y-viewport.Y-previewTopInset)
+				r.alignY = &y
+				r.alignPreview = false
+			}
+		}
 		if r.pending && start == r.target {
 			el.ScrollIntoView()
 			r.pending = false
@@ -96,7 +104,7 @@ func (t *tab) setupReading() {
 			return nil
 		}
 		m := r.find.matches[r.find.current]
-		if r.renderBase+b.Start != m.block {
+		if b.Start != m.block {
 			return nil
 		}
 		return highlightMatch(spans, m.start-at, m.end-at, r.matchColor)
@@ -146,19 +154,15 @@ func (t *tab) topSourceOffset() int {
 		if b.Start > offset {
 			break
 		}
+		if b.Kind == parser.FootnoteDefinition {
+			continue
+		}
 		best = b.Start
 	}
 	return best
 }
 
 func (t *tab) openReadingFind() {
-	if t.mixed != nil {
-		if !t.reading.find.open {
-			t.reading.find.query = t.mixed.state.SelectedText()
-		}
-		t.flushMixed()
-		t.mixed = nil
-	}
 	t.reading.find.open, t.reading.find.focus = true, true
 }
 
@@ -282,7 +286,6 @@ func (a *application) outlineWidth(window float32) float32 {
 func outlineWidth(window float32) float32 { return min(208, max(146, window*.235)) }
 
 func (t *tab) outlineView(c *ui.Context, style *editorStyle, width float32) {
-	t.flushMixed()
 	t.readingIndex()
 	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Background(style.strip).
 		BorderWidth(0, 1, 0, 0).BorderColor(style.ui.Border).Children(func() {
@@ -301,8 +304,6 @@ func (t *tab) outlineView(c *ui.Context, style *editorStyle, width float32) {
 					item.OnClick(func() {
 						t.reading.outlineAt = h.offset + 1
 						if t.isReading() {
-							t.flushMixed()
-							t.mixed = nil
 							t.reading.reveal(h.offset)
 						} else {
 							line := t.doc.source.Buffer.Snapshot().LineOf(h.offset)
@@ -310,9 +311,6 @@ func (t *tab) outlineView(c *ui.Context, style *editorStyle, width float32) {
 						}
 						c.Invalidate()
 					})
-				}
-				if len(t.reading.headings) == 0 {
-					ui.Text(c, "No headings yet").FontSize(12).TextColor(style.ui.TextMuted).Padding(4, 8)
 				}
 			})
 		})

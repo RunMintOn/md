@@ -96,9 +96,8 @@ func TestNativeViewsAndEditableDiff(t *testing.T) {
 		}
 	}
 	click("Mixed")
-	click("Edit Markdown block")
+	doc.doc.source.Select(0, 0)
 	view.Type("!")
-	click("Done")
 	if got := doc.doc.source.Buffer.String(); !strings.Contains(got, "!") || !strings.Contains(got, "**Bold** text") {
 		t.Fatalf("mixed edit changed another block: %q", got)
 	}

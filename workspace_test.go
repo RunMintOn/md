@@ -137,9 +137,8 @@ func TestMarkdownWrapAndDiffAreIndependent(t *testing.T) {
 		t.Fatalf("long line still wraps: %v vs %v", got, wrapped)
 	}
 	click("Mixed")
-	click("Edit Markdown block")
-	if doc.mixed == nil || doc.mixed.state.SoftWrap {
-		t.Fatal("mixed block did not inherit wrap preference")
+	if _, ok := view.Find("Live Markdown editor"); !ok || source.SoftWrap {
+		t.Fatal("live editor did not inherit wrap preference")
 	}
 	click("New Diff")
 	if a.active.diff == nil || !a.active.diff.Wrap {

@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/egoist/mygo"
@@ -72,14 +71,9 @@ func (a *application) save(win *mygo.Window, t *tab, as bool) bool {
 				err = errors.New("the file is already open in another tab")
 				return
 			}
-			t.flushMixed()
-			v := d.source.Buffer.Version()
 			err = d.save(path, overwrite)
-			if v != d.source.Buffer.Version() {
-				t.mixed = nil
-			}
 			if err == nil {
-				a.status = "Saved " + filepath.Base(path)
+				a.status = ""
 				a.noteRecent(path)
 			}
 			a.update()
@@ -120,9 +114,8 @@ func (a *application) revert(t *tab) {
 		data, err := os.ReadFile(t.doc.path)
 		mygo.RunOnMain(func() {
 			if err == nil {
-				t.mixed = nil
 				t.doc.reset(data)
-				a.status = "Reloaded " + t.name()
+				a.status = ""
 			}
 			a.error(err)
 		})
@@ -138,7 +131,6 @@ func (a *application) requestClose(t *tab, quit bool) {
 		for _, t := range list {
 			dirty := false
 			mygo.RunOnMain(func() {
-				t.flushMixed()
 				dirty = t.dirty()
 			})
 			if !dirty {

@@ -42,22 +42,62 @@
 
 ## 阅读模式：查找、大纲、跳转（`reading.go`）
 
-- `tab.isReading()` = 预览或混合。阅读模式下的查找在渲染文本上跑，不切回源码。
+- `tab.isReading()` 只对应整页预览。整页预览在渲染文本里查找，Mixed 使用源码编辑器的查找和选区。
 - `readingState.readingIndex()` 用 `parser.New(markdownExtensions)` 解析 `doc.markdown()`，缓存 headings（`{offset, level, label}`）与版本号；版本取 `Buffer.Version()`，变了才重建。
 - 查找匹配建在 parser 的 PlainText 上（段落、标题、表格单元格）或 `Lines()` 上（代码、HTML、数学块）。匹配偏移是块内偏移，`anchor` 是外层块起点（表格单元格用 table 起点），跳转靠 `reveal(anchor)`。
-- 跳转不直接操作滚动：`reveal()` 设 `target` 并置 `pending`，渲染时由 `Options.ObserveBlock` 回调比对块起点，命中就 `el.ScrollIntoView()`。混合模式下只有一个子视图，用 `reading.renderBase` 把局部偏移换算成全文偏移。
+- `reveal()` 设 `target` 并置 `pending`，渲染时由 `Options.ObserveBlock` 回调比对块起点，命中就 `el.ScrollIntoView()`。
 - 高亮用 `Options.DecorateSpans` 回调（MyGo 补丁提供，见 `docs/mygo.md`）。回调返回 `nil` 表示「不改」，返回新 spans 才替换；当前匹配的块用 `r.matchColor = Warning.Alpha(.35)`。
-- 混合模式不改整篇重解析：`mixedSection` 只解析块前/块后文本。表格块要向外扩到行尾（parser 把表格 End 停在最后一个单元格），否则行尾的 `|` 会变成一个独立块。
+- Mixed 只在源码版本改变时更新解析结果，选区改变时筛出当前应隐藏的标记范围。
+
+## Mixed：连续编辑与语法收起（`mixed.go`）
+
+- Mixed 与 Source 共用同一个 `d.source`，没有块编辑器、没有 `Done`。键入、选择、撤销、保存全在源码 offset 上。
+- `mixedSyntax` 按 `Buffer.Version()` 缓存 parser 结果；选区首尾行变化时才重筛 mask。应用排版参数前调 `applyMixedSyntax()`，非 Mixed 或 HTML 文件调 `SetSyntaxMasks(nil)`。
+- **只收起选区之外的行**，光标所在行原样显示源码：编辑时随时能看到自己写的 Markdown。
+- 当前收起范围：ATX 标题的 `#` 前缀与闭尾、`*`/`_` 强调与粗体、删除线、链接文字外的括号与地址、行内代码反引号、无序列表 `-`→`•`。引用、表格、围栏代码块、HTML 保持源码。
+- 渲染态用 `style.liveSource`（纸面背景 + 正文色 + 系统字体 + 关行号），标题与粗体只改字重，不用 Markdown token 颜色。
+- 不要再改回「每块一个 `markdown.View` + 单独 editor」的做法：它把文档切成多个焦点，必须点铅笔进、点 Done 出，用户明确否决。
+- 已知取舍：表格与代码块在 Mixed 里是源码，完整排版看 Preview。
+
+## 空状态与文案
+
+- 空文档不画 placeholder、空白占位或「没有内容」类说明。已删 `Start writing…`、`Nothing to preview yet.`、`No headings yet`、`Add text`，保存成功也不再写状态条。
+- 保留必要的反馈：磁盘冲突提示、错误消息、查找结果计数。
+- 原因：用户认为这些文案只是复述眼前状态，要求「没内容就留白」。新增提示前先确认它带来新信息或可操作入口。
+
+## 预览排版与来回定位
+
+- 正文列宽 `previewMeasure = 940`，左右 `previewInset(width)`（3%–5%，上限 25），上边距 25。`markdown.FontSize = 16`、`LineHeight = 1.5`、`BlockSpacing = 1`，一级与二级标题带下划线。参考 MarkEdit 的 GitHub 主题（16px / 1.5、25px padding、内容列随窗口宽度伸展）。
+- 进入预览：`setMode` 记 `previewEntryY` 与 `previewEntrySelection`，用 `topSourceOffset()` 得到顶部块放 `reading.previewAnchor`。`ObserveBlock` 量到块 bounds 后写 `reading.alignY`，下一帧在 `TrackScroll` 之前赋值给 `ScrollState.Y`。
+- **坑：不要在 `ObserveBlock` 里直接写 `scroll.Y`，也不要 `ScrollState.ScrollTo`。** 前者会被当帧布局回写覆盖，后者依赖动画帧，离屏或静止的真窗口不推帧，会卡在文首。
+- 离开预览：先恢复选区（`previewEntrySelection`）再 `SetScrollY`。顺序相反时 `SetSelections` 的 reveal 会把滚动带偏，光标位置也跟着变。
+- 大纲跳转到预览位置仍走 `reveal()` + `pending`，不要与 `alignY` 混用。
+
+## 设置窗口（`settings.go` / `settings_darwin.*`）
+
+- 独立窗口 510×360，顶部 `ui.Segmented` 两页（General / Editor），行布局用 `settingsRow`（112 宽标签 +控件）。
+- 值写 `PathUserData/settings.json`，改动后调 `preferencesChanged()`：落盘 + 刷新主窗口与设置窗口。启动先 `loadPreferences()` 再决定是否 `restoreSession()`。
+- General：Appearance（System/Light/Dark，走 `NSApp.appearance`）、Restore open documents、Markdown 默认应用（`NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`，macOS 12+，系统会弹确认）。
+- Editor：字体（`System Monospace`/Menlo/Monaco/Courier New）、字号 9–36、行高 Tight/Normal/Loose、换行、行号、当前行高亮。
+- **应用菜单需自定义 `RoleAppMenu` 子菜单**才能插入 `Settings…`（`⌘,`）；直接写 `{Role: mygo.RoleAppMenu}` 无法扩展。
+- 窗口外观不随 `c.Theme().Dark` 自动变：统一由 `a.style(c)` 按 `prefs.Appearance` 决定，因为自定义 `NSApp.appearance` 后 MyGo 不再回写主题。
+
+## 应用图标与 Dock
+
+- 源图 `assets/01_hash_cursor.svg`（1024 画布）。`scripts/build-icon.swift` 在绘制时内缩画布约 9.75%，让可见图形占宽约 81%，对齐 MarkEdit 的 206/256 ≈ 80%。
+- **坑：macOS 按文件名缓存 `CFBundleIconFile`。** 用同一个 `AppIcon.icns` 替换包内文件后，Finder 与 Dock 仍显示旧图。改资源名（`AppIconInset.icns`）并递增 `CFBundleVersion` 才生效。
+- **坑：仅换包内图片时，已运行实例的 Dock 仍是满幅。** 兜底是启动时读包内图标显式赋给 `NSApp.applicationIconImage` 并设置 `NSDockTile.contentView`，见 `settings_darwin.m::mdLoadDockIcon`。
+- 卡片（无背景的 hash）导出到 1024 平方画布上会因内缩而变小；若要保留满幅观感，需要另做一份 macOS 专用组合图。
 - 大纲面板固定在左侧，宽度 `min(208, max(146, window*.235))`，由 `⌘⌥1` 或工具栏切换；点击标题在阅读模式走 `reveal`，在源码模式走 `LineOf` + `ScrollTo`。
 - 阅读主题按缩放和可用宽度选：`style.readingTheme(zoom, width)`，宽度 <305 用 compact 主题（缩窄表格列、减小内边距）。
 
 ## 视图状态与快捷键
 
-- `tab.setMode` 是唯一的视图切换入口：先 `flushMixed()`；进入预览时记录 `lastEdit`，首次进预览把源码顶部块位置带过去（`topSourceOffset()` 或混合模式的 `reading.mixedTop`）。
+- `tab.setMode` 是唯一的视图切换入口。预览往返的定位细节见上文「预览排版与来回定位」。
 - `⌘⇧V` = `togglePreview()`，在预览与上一个编辑视图之间往返；`⌘1`–`⌘4` 直达。二者都在 `workspace.go::workspaceShortcuts` 与菜单里。
 - `⌃Tab` / `⌃⇧Tab` 切换标签；`⌘=`/`⌘-`/`⌘0` 缩放（`zoomLevels` 九档，`normalZoom = 3`），`⌘G` / `⌘⇧G` 在阅读模式步进查找。
 - **坑：菜单 accelerator 解析不了 `CmdOrCtrl+Plus`**（`mygo/internal/darwin` 只把单字符或具名键转成 keyEquivalent），所以放大改用 `CmdOrCtrl+=`。
-- 自动换行是应用级 `markdownNoWrap`，在 `documentView` 里写给 `d.source.SoftWrap`，混合编辑块继承它。Diff 的 `DiffState.Wrap` 独立，两者互不影响（`TestMarkdownWrapAndDiffAreIndependent`）。
+- 自动换行是应用级 `markdownNoWrap`，在 `documentView` 里写给源码与 Mixed 共用的 `d.source.SoftWrap`。Diff 用独立的 `DiffState.Wrap`（`TestMarkdownWrapAndDiffAreIndependent`）。
 - 分栏滚动用 `splitScroll`，纯预览用 `scroll`，两者分开，避免切视图时串位。
 
 ## 文档语言与高亮
@@ -67,6 +107,7 @@
 
 ## 验证与截图
 
+- 真实窗口：`make dogfood`，步骤、产物与断言见 `docs/dogfood.md`。截图改动互动或预览后优先跑这条。
 - 离屏视图：`appearance_test.go::TestEditorScreenshots` 覆盖空文档、分栏、窄窗、最小窗口、混合、预览、查找+大纲、Diff、HTML。`MD_EDITOR_SCREENSHOTS=$PWD/.build/x make test` 导出 PNG。
 - `ui.Tester` 能力：`SetDark`、`SetScale`、`SetTitleBar`、`Find`（按 label）、`Click`、`Key`、`Press/Move/Release`（拖拽）、`DropFiles`、`HasText`、`Image`。
 - 缩放查看：`sips --resampleWidth 1000 in.png --out review.png`。
@@ -88,3 +129,6 @@
 | 深色源码背景 `#1E1E1E`，高亮向 MarkEdit 靠 | 用户指定背景值与参考 App |
 | Markdown 换行开关与 Diff 换行分开 | 两者场景不同，默认都开启 |
 | 单标签也保留标签栏 | 常驻的可预期性高于省一行高度 |
+| Mixed 是同一个编辑器 + 折叠标记，不是可点击启动的块 | 用户否决了逐块进出、每段一个 Done 的做法 |
+| 空状态一律留白 | 用户认为「没有内容」类提示是废话 |
+| Preview 只读，编辑在 Source/Mixed | 整页排版与光标编辑分开，避免交互冲突 |

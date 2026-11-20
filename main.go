@@ -13,10 +13,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-const appName = "Markdown Editor"
+const appName = "md"
 
 const (
 	sourceMode = iota
@@ -26,21 +25,22 @@ const (
 )
 
 type tab struct {
-	doc          *document
-	diff         *editor.DiffState
-	mode         int
-	width        float32
-	scroll       ui.ScrollState
-	splitScroll  ui.ScrollState
-	sourcePane   ui.Handle
-	mixedScroll  ui.ScrollState
-	sourceScroll float64
-	mixed        *mixedEdit
-	parse        *parser.Document
-	parseTail    *parser.Document
-	lastEdit     int
-	reading      readingState
-	restoreY     *float64
+	doc                     *document
+	diff                    *editor.DiffState
+	mode                    int
+	width                   float32
+	scroll                  ui.ScrollState
+	splitScroll             ui.ScrollState
+	sourcePane              ui.Handle
+	sourceScroll            float64
+	syntax                  mixedSyntax
+	lastEdit                int
+	focusSource             bool
+	previewEntryY           float64
+	previewEntrySelection   editor.Selection
+	restorePreviewSelection bool
+	reading                 readingState
+	restoreY                *float64
 }
 
 func (t *tab) name() string {
@@ -58,23 +58,38 @@ func (t *tab) dirty() bool {
 }
 
 type application struct {
-	win            *mygo.Window
-	tabs           []*tab
-	active         *tab
-	revealTab      *tab
-	drawing        drawing
-	status         string
-	busy           bool
-	closing        bool
-	outline        bool
-	zoom           int
-	session        string
-	markdownNoWrap bool
+	win             *mygo.Window
+	settingsWindow  *mygo.Window
+	prefs           preferences
+	prefsPath       string
+	settingsPage    int
+	defaultApp      string
+	changingDefault bool
+	tabs            []*tab
+	active          *tab
+	revealTab       *tab
+	drawing         drawing
+	status          string
+	busy            bool
+	closing         bool
+	outline         bool
+	zoom            int
+	session         string
+	markdownNoWrap  bool
 }
+
+var startDogfood func(*application) bool
 
 func main() {
 	app := &application{drawing: newDrawing()}
 	mygo.App.SetName(appName)
+	if startDogfood != nil && startDogfood(app) {
+		return
+	}
+	// Keep the workspace and recent files in their original folder after the rename.
+	if dir, err := mygo.App.Path(mygo.PathAppData); err == nil {
+		mygo.App.SetPath(mygo.PathUserData, filepath.Join(dir, "Markdown Editor"))
+	}
 	mygo.App.SetMenu(app.menu())
 	mygo.App.OnOpenFile(func(path string) {
 		mygo.App.WhenReady(func() {
@@ -99,9 +114,15 @@ func main() {
 		}
 	})
 	mygo.App.WhenReady(func() {
+		loadDockIcon()
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 			app.session = filepath.Join(dir, "workspace.json")
-			app.restoreSession()
+			app.prefsPath = filepath.Join(dir, "settings.json")
+			app.loadPreferences()
+			app.applyAppearance()
+			if !app.prefs.SkipRestore {
+				app.restoreSession()
+			}
 		}
 		app.openFiles(os.Args[1:])
 		app.window()
@@ -149,7 +170,6 @@ func (a *application) window() {
 
 func (a *application) hasDrafts() bool {
 	for _, t := range a.tabs {
-		t.flushMixed()
 		if t.dirty() {
 			return true
 		}
@@ -177,9 +197,6 @@ func (a *application) newDiff() {
 }
 
 func (a *application) selectTab(t *tab) {
-	if a.active != nil {
-		a.active.flushMixed()
-	}
 	a.active, a.revealTab, a.status = t, t, ""
 	a.update()
 }
@@ -250,13 +267,8 @@ func (a *application) indexPath(path string) int {
 func (a *application) recheck() {
 	for _, t := range a.tabs {
 		if d := t.doc; d != nil {
-			t.flushMixed()
-			version := d.source.Buffer.Version()
 			if err := d.recheck(); err != nil {
 				a.status = err.Error()
-			}
-			if d.source.Buffer.Version() != version {
-				t.mixed = nil
 			}
 		}
 	}
@@ -292,10 +304,7 @@ func (a *application) view(c *ui.Context) {
 	if t == nil {
 		return
 	}
-	style := lightEditorStyle
-	if c.Theme().Dark {
-		style = darkEditorStyle
-	}
+	style := a.style(c)
 	c.SetTheme(&style.ui)
 	window := ui.Column(c).Fill()
 	if files := window.DroppedFiles(); len(files) > 0 {
@@ -340,19 +349,27 @@ func (t *tab) setMode(mode int) {
 	if t.mode == mode {
 		return
 	}
-	t.flushMixed()
 	if mode == previewMode {
 		t.lastEdit = t.mode
-		if !t.reading.previewVisited {
-			offset := t.reading.mixedTop
-			if !t.isReading() {
-				offset = t.topSourceOffset()
-			}
-			t.reading.reveal(offset)
-		}
-		t.reading.previewVisited = true
+		t.previewEntryY = t.doc.source.ScrollY()
+		t.previewEntrySelection = t.doc.source.Selection()
+		offset := t.topSourceOffset()
+		t.reading.pending = false
+		t.reading.alignY = nil
+		t.scroll = ui.ScrollState{}
+		t.reading.previewAnchor, t.reading.alignPreview = offset, offset != 0
 	}
-	t.mode, t.mixed, t.sourceScroll = mode, nil, -1
+	if t.mode == previewMode {
+		t.focusSource = true
+		if t.restoreY == nil {
+			t.restoreY = &t.previewEntryY
+			t.restorePreviewSelection = true
+		}
+	}
+	if mode == mixedMode || t.mode == mixedMode && mode != previewMode {
+		t.focusSource = true
+	}
+	t.mode, t.sourceScroll = mode, -1
 }
 
 func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, width float32) {
@@ -360,8 +377,22 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 	width = readingWidth(width, t)
 	d.source.Theme, d.source.Font = style.sourceTheme(d.source.Buffer.Language()), a.editorFont()
 	d.source.SoftWrap = !a.markdownNoWrap
+	d.source.LineHeight = a.prefs.lineHeight()
+	d.source.NoActiveLine = a.prefs.NoActiveLine
+	d.source.LineNumbers = editor.LineNumbersOn
+	if a.prefs.NoLineNumbers {
+		d.source.LineNumbers = editor.LineNumbersOff
+	}
+	live := t.mode == mixedMode && d.source.Buffer.Language() != htmlLanguage
+	if live {
+		d.source.Theme = &style.liveSource
+		d.source.Font.Family = "system-ui"
+		d.source.LineNumbers = editor.LineNumbersOff
+		t.applyMixedSyntax()
+	} else {
+		d.source.SetSyntaxMasks(nil)
+	}
 	d.opts.Theme = style.readingTheme(a.zoom, width)
-	d.source.Placeholder = "Start writing…"
 	ui.Column(c.Key("document")).Fill().MinWidth(0).Children(func() {
 		if d.conflict {
 			ui.Row(c.Key("conflict")).FillWidth().Shrink(0).Background(style.ui.Warning.Alpha(.09)).
@@ -371,10 +402,26 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			})
 		}
 		source := func() {
-			ui.Column(c.Key("source-pane")).Fill().Padding(12, 8, 0, 6).Background(style.source.Background).Children(func() {
-				edit := editor.View(c.Key("source"), &d.source).Fill().Label("Markdown source").AutoFocus().Bind(&t.sourcePane)
+			pane := ui.Column(c.Key("source-pane")).Fill().Padding(12, 8, 0, 6).Background(d.source.Theme.Background)
+			label := "Markdown source"
+			if live {
+				pane.Padding(20, previewInset(width), 0)
+				label = "Live Markdown editor"
+			}
+			pane.Children(func() {
+				edit := editor.View(c.Key("source"), &d.source).Fill().Label(label).AutoFocus().Bind(&t.sourcePane)
+				if t.focusSource {
+					edit.Focus()
+					t.focusSource = false
+					c.Invalidate()
+					return
+				}
 				if t.restoreY != nil {
 					if edit.Bounds().H > 0 {
+						if t.restorePreviewSelection {
+							d.source.SetSelections(t.previewEntrySelection)
+							t.restorePreviewSelection = false
+						}
 						d.source.SetScrollY(*t.restoreY)
 						t.restoreY = nil
 						c.Invalidate()
@@ -385,18 +432,23 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			})
 		}
 		preview := func() {
-			inset := documentInset(width)
 			scroll := &t.scroll
+			measure := float32(previewMeasure)
 			if t.mode == splitMode {
 				scroll = &t.splitScroll
+				measure = width
+			} else if y := t.reading.alignY; y != nil {
+				scroll.Y, t.reading.alignY = *y, nil
 			}
-			ui.Scroll(c.Key("preview")).Fill().Background(style.paper).TrackScroll(scroll).Children(func() {
-				ui.Column(c).Padding(26, inset, 40).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Column(c).FillWidth().MaxWidth(documentMeasure).Children(func() {
-						if d.source.Buffer.Len() == 0 {
-							ui.Text(c, "Nothing to preview yet.").FontSize(14).TextColor(style.ui.TextMuted)
-						} else {
-							t.reading.renderBase = 0
+			pane := ui.Scroll(c.Key("preview")).Fill().Background(style.paper).TrackScroll(scroll)
+			t.reading.previewViewport = pane.Bounds()
+			pane.Children(func() {
+				ui.Column(c).Padding(previewTopInset, previewInset(width), 40).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Column(c).FillWidth().MaxWidth(measure).Children(func() {
+						if d.source.Buffer.Len() != 0 {
+							if t.mode == previewMode && t.reading.alignPreview {
+								c.Invalidate()
+							}
 							markdown.View(c, d.markdown(), &d.opts).FillWidth()
 						}
 					})
@@ -404,8 +456,6 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			})
 		}
 		switch t.mode {
-		case mixedMode:
-			t.mixedView(c, style, width)
 		case previewMode:
 			preview()
 		case splitMode:
@@ -457,9 +507,7 @@ func (a *application) command(cmd editor.Command) {
 	case t.isReading() && cmd == editor.FindReplace:
 		t.setMode(sourceMode)
 		t.doc.source.Run(cmd)
-	case t.mode == previewMode || t.mode == mixedMode && t.mixed == nil:
-	case t.mode == mixedMode:
-		t.mixed.state.Run(cmd)
+	case t.mode == previewMode:
 	default:
 		t.doc.source.Run(cmd)
 	}
@@ -479,7 +527,13 @@ func (a *application) menu() *mygo.Menu {
 		}
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Role: mygo.RoleAppMenu},
+		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleAbout}, mygo.Separator(),
+			item("Settings…", "CmdOrCtrl+,", a.showSettings), mygo.Separator(),
+			{Role: mygo.RoleServices}, mygo.Separator(),
+			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide},
+			mygo.Separator(), {Role: mygo.RoleQuit},
+		}},
 		{Label: "File", Submenu: []*mygo.MenuItem{
 			item("New Markdown", "CmdOrCtrl+N", func() { a.add(nil, ""); a.window() }),
 			item("New Tab", "CmdOrCtrl+T", func() { a.add(nil, ""); a.window() }),
@@ -513,7 +567,7 @@ func (a *application) menu() *mygo.Menu {
 			item("Toggle Preview", "CmdOrCtrl+Shift+V", a.togglePreview),
 			item("Toggle Outline", "CmdOrCtrl+Alt+1", a.toggleOutline),
 			{Type: mygo.MenuItemSeparator},
-			item("Zoom In", "CmdOrCtrl+Plus", func() { a.changeZoom(1) }),
+			item("Zoom In", "CmdOrCtrl+=", func() { a.changeZoom(1) }),
 			item("Zoom Out", "CmdOrCtrl+-", func() { a.changeZoom(-1) }),
 			item("Actual Size", "CmdOrCtrl+0", a.resetZoom),
 		}},

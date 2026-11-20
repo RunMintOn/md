@@ -1,0 +1,61 @@
+# 开发自查与安装（`make dogfood`）
+
+面向 Agent 的「自己用它」入口。改了交互、焦点、滚动、预览或设置之后，单元测试能守住控件与快捷键，但看不出真实窗口里的错位、跳位和空白。这里记录怎么用真窗口跑一遍、怎么读结果，以及安装与安装版验证。
+
+## 何时用
+
+- 改动涉及跨视图往返、滚动位置、焦点归属、图形渲染或设置生效。
+- 要确认安装到 `~/Applications/md.app` 的包与仓库构建一致。
+- 单靠 `ui.Tester` 无法覆盖的布局问题（尺寸、遮挡、AppKit 行为）。
+
+## 跑一遍
+
+```sh
+make dogfood   # 构建带 dogfood 标签的二进制，在临时目录跑脚本场景
+```
+
+产物在 `.build/dogfood.<随机>/`：
+
+- `NN-*.png`：每一步的窗口截图（空文档、Mixed、源码、编辑、预览、返回、设置两页）。
+- `Preview sample.md`：脚本写入、编辑并保存后的示例文档，可直接读回确认存盘内容。
+- stdout：`Source Y: 进入前 → 返回后`、`Preview Y`、`caret` 前后值。
+
+脚本以非零退出表示真实故障：预览未在预期帧数内定位、返回源码后滚动或选区与进入前不一致、存盘内容缺失。**这三条就是当前的自查完成标准。**
+
+## 写法（`dogfood.go`，`//go:build dogfood`）
+
+- `init()` 给 `main.go` 的 `startDogfood` 钩子赋值；带 `--dogfood <dir>` 时接管启动，返回 `true` 阻止正常启动。
+- 用 `mygo.App.SetPath(mygo.PathUserData, dir)` 隔离用户数据，不读写用户的 `workspace.json` 与 `settings.json`。
+- 步骤用 `mygo.RunOnMain` 调应用自身函数（`setMode`、`togglePreview`、`openFiles`、`save`、`showSettings`），不合成按键。合成输入需要辅助功能权限，且会抢用户焦点。
+- 结束时 `mygo.App.Quit()`。中途失败 `log.Fatal`，非零退出。
+
+## 踩过的坑
+
+- **离屏或被遮挡的窗口不推帧。** 布局与动画只在绘制时前进；`Window.CapturePage()` 会先重画一帧，所以把截图当推进手段。等待某个状态收敛时循环「CapturePage → 读状态」，不要 `time.Sleep` 空转。
+- **`ScrollState.ScrollTo` 需要多帧。** 想在单帧内定稿滚动（例如进入预览时），直接写 `ScrollState.Y`，但必须在 `TrackScroll` 之前，见 `docs/ui.md`「预览排版与来回定位」。
+- **`os.Args` 必须严格匹配。** 该钩子只在参数正好是 `--dogfood <dir>` 时接管，避免污染正常启动。
+- **截图是窗口内容，不是屏幕。** 标题栏、Dock、其他应用不会出现；要看与邻居的视觉比例得用真实截图。
+
+## 安装
+
+```sh
+make app
+scratch=$(mktemp -d "$HOME/Applications/.md-install.XXXXXX")
+ditto dist/md.app "$scratch/md.app"
+# 用 renameatx_np(RENAME_SWAP) 原子换入，再把旧包移到 .build/previous-install.*
+```
+
+理由：直接 `ditto` 覆盖正在运行的 bundle 会与 LaunchServices 打架；原子交换能让 Finder 与 Dock 看到完整的新包，旧包留在 `.build` 便于回退。
+
+## 安装版验证
+
+```sh
+home=$(mktemp -d "$PWD/.build/dock-probe.XXXXXX")
+open -n -g --env "HOME=$home" -a "$HOME/Applications/md.app" "$PWD/.build/md-smoke.md"
+```
+
+再用 `NSRunningApplication.runningApplications(withBundleIdentifier:)` 按 `bundleURL` 找到进程，`CGWindowListCopyWindowInfo` 确认有 layer 0 窗口，最后 `terminate()`。`-g` 不抢焦点，独立 `HOME` 不碰用户数据。
+
+**不要** 对用户正在使用的实例做自动化：会抢焦点，也可能触发草稿确认面板。
+
+已验证：安装版能启动、原生窗口显示内容、`make dogfood` 全流程通过。未验证：Dock 并排观感、系统默认应用切换、中文输入法、真实 Finder 双击与拖放、系统保存/打开面板。完整边界见 `AGENTS.md`「未验证」。

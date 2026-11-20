@@ -19,6 +19,12 @@ const normalZoom = 3
 
 func (a *application) editorFont() ui.Font {
 	font := sourceFont
+	if a.prefs.FontFamily != "" && a.prefs.FontFamily != systemMonospace {
+		font.Family = a.prefs.FontFamily
+	}
+	if a.prefs.FontSize != 0 {
+		font.Size = float32(a.prefs.FontSize)
+	}
 	font.Size *= zoomLevels[a.zoom+normalZoom]
 	return font
 }
@@ -61,7 +67,7 @@ func (a *application) toggleOutline() {
 
 func (a *application) toggleMarkdownWrap() {
 	a.markdownNoWrap = !a.markdownNoWrap
-	a.update()
+	a.preferencesChanged()
 }
 
 func (a *application) workspaceShortcuts(c *ui.Context) {
@@ -123,13 +129,12 @@ type workspaceSession struct {
 }
 
 type workspaceTab struct {
-	Path             string
-	Mode, LastEdit   int
-	Width            float32
-	SourceY          float64
-	PreviewY, MixedY float32
-	Selection        editor.Selection
-	VisitedPreview   bool
+	Path           string
+	Mode, LastEdit int
+	Width          float32
+	SourceY        float64
+	PreviewY       float32
+	Selection      editor.Selection
 }
 
 func (a *application) saveSession() {
@@ -148,8 +153,8 @@ func (a *application) saveSession() {
 		}
 		s.Tabs = append(s.Tabs, workspaceTab{
 			Path: t.doc.path, Mode: t.mode, LastEdit: t.lastEdit, Width: t.width,
-			SourceY: y, PreviewY: t.scroll.Y, MixedY: t.mixedScroll.Y,
-			Selection: source.Selection(), VisitedPreview: t.reading.previewVisited,
+			SourceY: y, PreviewY: t.scroll.Y,
+			Selection: source.Selection(),
 		})
 		if t == a.active {
 			s.Active = t.doc.path
@@ -176,7 +181,9 @@ func (a *application) restoreSession() {
 		return
 	}
 	a.zoom, a.outline = max(-normalZoom, min(s.Zoom, len(zoomLevels)-normalZoom-1)), s.Outline
-	a.markdownNoWrap = s.MarkdownNoWrap
+	if _, err := os.Stat(a.prefsPath); os.IsNotExist(err) {
+		a.markdownNoWrap = s.MarkdownNoWrap
+	}
 	for _, tab := range s.Tabs {
 		content, err := os.ReadFile(tab.Path)
 		if err != nil {
@@ -186,8 +193,7 @@ func (a *application) restoreSession() {
 		t := a.active
 		t.mode, t.lastEdit, t.width = tab.Mode, tab.LastEdit, tab.Width
 		t.restoreY = &tab.SourceY
-		t.scroll.Y, t.mixedScroll.Y = tab.PreviewY, tab.MixedY
-		t.reading.previewVisited = tab.VisitedPreview
+		t.scroll.Y = tab.PreviewY
 		t.doc.source.SetSelections(tab.Selection)
 	}
 	if i := a.indexPath(s.Active); i >= 0 {

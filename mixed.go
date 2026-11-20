@@ -1,167 +1,100 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-type sourceRange struct{ start, end int }
-
-type mixedEdit struct {
-	sourceRange
-	state   editor.State
-	version uint64
-	focus   bool
+// mixedSyntax is a projection of the Markdown source. The active selection's
+// lines always show their original syntax for editing.
+type mixedSyntax struct {
+	doc          *parser.Document
+	version      uint64
+	first, last  int
+	masks, shown []editor.SyntaxMask
 }
 
-func (t *tab) editBlock(region sourceRange) {
-	b := &mixedEdit{sourceRange: region, state: newEditor(t.doc.source.Buffer.Slice(region.start, region.end)), focus: true}
-	b.state.Buffer.SetLanguage(t.doc.source.Buffer.Language())
-	b.state.FitContent, b.state.NoFolding = true, true
-	b.state.LineNumbers = editor.LineNumbersOff
-	b.state.Select(region.end-region.start, region.end-region.start)
-	b.version = b.state.Buffer.Version()
-	b.state.OnInput = func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape {
-			t.flushMixed()
-			t.mixed = nil
-			return true
+func (t *tab) applyMixedSyntax() {
+	m, e := &t.syntax, &t.doc.source
+	text := e.Buffer.Snapshot()
+	sel := e.Selection()
+	first, last := text.LineOf(min(sel.Anchor, sel.Head)), text.LineOf(max(sel.Anchor, sel.Head))
+	if m.doc == nil || m.version != text.Version() {
+		if m.doc == nil {
+			m.doc = parser.New(markdownExtensions)
 		}
-		return pasteImage(t.doc, &b.state, ev)
+		m.version, m.first = text.Version(), -1
+		src := t.doc.markdown()
+		m.doc.Set(src)
+		m.masks = syntaxMasks(m.doc, src, m.masks[:0])
 	}
-	t.mixed = b
+	if m.first != first || m.last != last {
+		m.first, m.last = first, last
+		start, end := text.LineStart(first), text.LineEnd(last)
+		m.shown = m.shown[:0]
+		for _, mask := range m.masks {
+			if mask.End <= start || mask.Start >= end {
+				m.shown = append(m.shown, mask)
+			}
+		}
+	}
+	e.SetSyntaxMasks(m.shown)
 }
 
-// Write the visible block back into the only document buffer, preserving
-// the exact source outside the block, including blank lines and comments.
-func (t *tab) flushMixed() {
-	b := t.mixed
-	if b == nil || b.version == b.state.Buffer.Version() {
-		return
+func syntaxMasks(doc *parser.Document, src string, masks []editor.SyntaxMask) []editor.SyntaxMask {
+	add := func(start, end int, display string) {
+		if start >= 0 && start < end && end <= len(src) && !strings.ContainsRune(src[start:end], '\n') {
+			masks = append(masks, editor.SyntaxMask{Start: start, End: end, Display: display})
+		}
 	}
-	text := b.state.Buffer.String()
-	t.doc.source.Buffer.Edit(editor.Edit{Start: b.start, End: b.end, Text: text})
-	b.end = b.start + len(text)
-	b.version = b.state.Buffer.Version()
-}
-
-func (t *tab) mixedView(c *ui.Context, style *editorStyle, width float32) {
-	t.flushMixed()
-	src := t.doc.markdown()
-	if t.parse == nil {
-		t.parse = parser.New(markdownExtensions)
-		t.parseTail = parser.New(markdownExtensions)
-	}
-	t.reading.mixedTop = 0
-	t.reading.mixedTopY = t.mixedScroll.Bounds(c).Y
-	// Keep the active source range open across block splits and merges while
-	// typing. Render the ranges before and after it from the same document.
-	ui.Scroll(c).TrackScroll(&t.mixedScroll).Fill().Background(style.paper).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(26, documentInset(width), 40).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(documentMeasure + 38).Gap(10).Children(func() {
-				if b := t.mixed; b != nil {
-					t.mixedSection(c, src, 0, b.start, t.parse)
-					t.mixedEditor(c, b, style)
-					t.mixedSection(c, src, b.end, len(src), t.parseTail)
-				} else {
-					t.mixedSection(c, src, 0, len(src), t.parse)
-				}
-				if (t.mixed == nil || t.mixed.end != len(src)) && quietButton(c.Key("add-block"), "Add text", false).
-					AlignSelf(ui.Start).Padding(0, 8).Gap(5).Children(func() {
-					ui.Icon(c, plusIcon).Size(15, 15)
-					ui.Text(c, "Add text").FontSize(12)
-				}).Clicked() {
-					start := t.doc.source.Buffer.Len()
-					if start > 0 {
-						padding := ""
-						switch {
-						case strings.HasSuffix(src, "\n\n"):
-						case strings.HasSuffix(src, "\n"):
-							padding = "\n"
-						default:
-							padding = "\n\n"
-						}
-						t.doc.source.Buffer.Edit(editor.Edit{Start: start, End: start, Text: padding})
-						start += len(padding)
+	for i := 1; i < doc.Len(); i++ {
+		b := doc.Block(i)
+		in := doc.Inlines(i)
+		switch b.Kind {
+		case parser.Heading:
+			if len(in) > 0 && src[b.Start] == '#' {
+				add(b.Start, in[0].Start, "")
+				add(in[len(in)-1].End, b.End, "")
+			}
+		case parser.Item:
+			if b.Start+1 < b.End && strings.ContainsRune("-*+", rune(src[b.Start])) &&
+				(src[b.Start+1] == ' ' || src[b.Start+1] == '\t') {
+				add(b.Start, b.Start+1, "•")
+			}
+		}
+		for j, n := range in {
+			switch n.Kind {
+			case parser.Emphasis, parser.Strong, parser.Strikethrough, parser.Link:
+				if !n.Auto && j+1 < n.Next {
+					add(n.Start, in[j+1].Start, "")
+					last := in[n.Next-1].End
+					for k := n.Next - 2; k > j && in[k].Next == n.Next; k-- {
+						last = max(last, in[k].End)
 					}
-					t.editBlock(sourceRange{start, start})
-					c.Invalidate()
+					add(last, n.End, "")
 				}
-			})
-		})
-	})
-}
-
-func (t *tab) mixedSection(c *ui.Context, src string, start, end int, p *parser.Document) {
-	p.Set(src[start:end])
-	at := start
-	for i := range p.Children(0) {
-		b := p.Block(i)
-		from, to := start+b.Start, start+b.End
-		// The parser ends a table at its last cell. Keep trailing pipes and
-		// spaces on that row in the same editable block.
-		if b.Kind == parser.Table && to > from && src[to-1] != '\n' {
-			lineEnd := strings.IndexByte(src[to:end], '\n')
-			if lineEnd < 0 {
-				lineEnd = end - to
+			case parser.Code:
+				s := src[n.Start:n.End]
+				fence := len(s) - len(strings.TrimLeft(s, "`"))
+				add(n.Start, n.Start+fence, "")
+				add(n.End-fence, n.End, "")
 			}
-			to += lineEnd
 		}
-		if from > at && strings.TrimSpace(src[at:from]) != "" {
-			t.mixedBlock(c, src, sourceRange{at, from})
+	}
+	slices.SortFunc(masks, func(a, b editor.SyntaxMask) int {
+		if a.Start == b.Start {
+			return b.End - a.End
 		}
-		t.mixedBlock(c, src, sourceRange{from, to})
-		at = to
-	}
-	if at < end && strings.TrimSpace(src[at:end]) != "" {
-		t.mixedBlock(c, src, sourceRange{at, end})
-	}
-}
-
-func (t *tab) mixedBlock(c *ui.Context, src string, r sourceRange) {
-	c = c.Key(r.start)
-	row := ui.Row(c).FillWidth().Gap(8)
-	bounds := row.Bounds()
-	if bounds.H > 0 && bounds.Y <= t.reading.mixedTopY+2 {
-		t.reading.mixedTop = r.start
-	}
-	row.Children(func() {
-		body := ui.Column(c).Grow(1).MinWidth(0)
-		body.Children(func() {
-			t.reading.renderBase = r.start
-			markdown.View(c, src[r.start:r.end], &t.doc.opts).FillWidth()
-		})
-		if toolButton(c, "Edit Markdown block", editIcon, false).Width(30).
-			AlignSelf(ui.Start).Clicked() || body.DoubleClicked() {
-			t.editBlock(r)
-			c.Invalidate()
-		}
+		return a.Start - b.Start
 	})
-}
-
-func (t *tab) mixedEditor(c *ui.Context, b *mixedEdit, style *editorStyle) {
-	b.state.Theme = t.doc.source.Theme
-	b.state.Font.Size = sourceFont.Size * t.doc.opts.Theme.FontSize / style.markdown.FontSize
-	b.state.SoftWrap = t.doc.source.SoftWrap
-	ui.Column(c.Key(b)).FillWidth().Gap(4).Children(func() {
-		ui.Column(c).FillWidth().Padding(6, 8).Background(style.source.Background).
-			Border(1, style.ui.Border).Radius(controlRadius).Clip().Children(func() {
-			edit := editor.View(c.Key("editor"), &b.state).FillWidth().Label("Markdown block source")
-			if b.focus {
-				edit.Focus()
-				b.focus = false
-			}
-		})
-		if quietButton(c.Key("done"), "Done", false).AlignSelf(ui.End).Padding(0, 9).Children(func() {
-			ui.Text(c, "Done").FontSize(12)
-		}).Clicked() {
-			t.flushMixed()
-			t.mixed = nil
-			c.Invalidate()
+	out := masks[:0]
+	for _, m := range masks {
+		if len(out) == 0 || out[len(out)-1].End <= m.Start {
+			out = append(out, m)
 		}
-	})
+	}
+	return out
 }

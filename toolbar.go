@@ -19,7 +19,6 @@ var (
 	saveIcon    = lineIcon(`<path d="M5 4h12l3 3v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M8 4v6h8V4m1 16v-6H7v6"/>`)
 	plusIcon    = lineIcon(`<path d="M5 12h14M12 5v14"/>`)
 	closeIcon   = lineIcon(`<path d="m6 6 12 12M18 6 6 18"/>`)
-	editIcon    = lineIcon(`<path d="m5 15-1 5 5-1L20 8l-4-4zM14 6l4 4"/>`)
 	diffIcon    = lineIcon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h3m4 0h4m-2-2v4"/>`)
 	outlineIcon = lineIcon(`<path d="M4 6h3m3 0h10M4 12h3m3 0h10M4 18h3m3 0h10"/>`)
 	wrapIcon    = lineIcon(`<path d="M4 6h16M4 11h12a3 3 0 1 1 0 6h-5m2.5-2.5L11 17l2.5 2.5M4 17h3"/>`)

@@ -1,15 +1,17 @@
-# Markdown Editor — 实现说明
+# md — 实现说明
 
 独立 macOS Markdown 编辑器，MyGo 原生 UI。无 WebView、无 Node 运行时依赖。需求范围见 `SPEC.md`，使用说明见 `README.md`。
 
-- 改界面、控件、配色：先读 `docs/ui.md`（设计令牌、工具栏与标签栏规则、阅读模式结构、已确认的产品决策）。
+- 改界面、控件、配色：先读 `docs/ui.md`（设计令牌、工具栏与标签栏规则、Mixed/预览/设置、已确认的产品决策）。
 - 改 MyGo 相关代码、升级依赖、用到陌生 API：先读 `docs/mygo.md`（`prepare-mygo.py` 的补丁清单与失效条件、可用 API 事实、踩坑）。
+- 改完交互或视图要自己看真实窗口、或要安装到 `~/Applications`：读 `docs/dogfood.md`（`make dogfood` 与安装、安装版验证）。
 
 ## 入口
 
 ```sh
 make test          # Go 测试（构建产物 + 原生视图 + 渲染器）
-make app           # dist/Markdown Editor.app
+make app           # dist/md.app
+make dogfood       # 开发版真窗口，临时文档与截图落在 .build/dogfood.*
 MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图 PNG
 ```
 
@@ -17,7 +19,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 构建机制（改依赖前必读）
 
-- `scripts/prepare-mygo.py` 把固定版本的 MyGo 复制到 `.build/mygo` 并打四处补丁：Diff 左侧可编辑、Markdown 标点切 token、`markdown.Options` 的 `ObserveBlock`/`DecorateSpans` 回调、代码块按 chunk 应用高亮。只有第一处匹配失败会报错，其余三处静默失效。编译统一用 `-modfile=.build/editor.mod`，补丁清单见 `docs/mygo.md`。
+- `scripts/prepare-mygo.py` 把固定版本的 MyGo 复制到 `.build/mygo` 并应用[补丁](docs/mygo.md)。编译统一用 `-modfile=.build/editor.mod`。
 - 不要改 GOMODCACHE。`go test -overlay` 无法替换 GOMODCACHE 下的文件（Go 直接拒绝），必须用复制 + modfile 方案。
 - `.build/`、`dist/`、`assets/*.js` 不进版本库；`assets/` 由 `npm run build`（esbuild）生成并 `go:embed`。
 
@@ -32,15 +34,15 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 文档与视图模型
 
-- 一个 `document` 持有一个 `editor.State`（MyGo 原生代码编辑器，Markdown 语言）；混合、预览、分栏共用同一份 Markdown 源。
+- 一个 `document` 持有一个 `editor.State`（MyGo 原生代码编辑器，Markdown 语言）；源码、Mixed、预览、分栏共用同一份 Markdown 源与同一份选区。
 - 四种视图：源码、混合、预览、分栏（`main.go` 的 `sourceMode`…）。分栏用 `ui.SplitPercent`，滚动同步靠 `sourcePane.Bounds(c).H` 与 `LineTop(LineCount())` 的比例写 `ScrollState.Y`。
 - 预览文本缓存：`document.markdown()` 按 `Buffer.Version()` 缓存字符串，预览每帧都取它，避免重复转换全文。
 
 ## 混合编辑（`mixed.go`）
 
-- 只在编辑某一块时切分解析：`parse` 解析块前文本、`parseTail` 解析块后文本，当前块单独用编辑器。**不要整篇重新解析后按块渲染**，焦点和滚动会丢。
-- `flushMixed()` 用 `Buffer.Edit` 写回，源码其余部分（含空行）逐字保留；视图切换、保存、关闭、重新检查前都必须调用。
-- 块渲染用 `markdown.View`，编辑态是 MyGo `editor` + `FitContent`；Escape 退出编辑。
+- Mixed 复用源码的 `editor.State`，用 MyGo `SetSyntaxMasks` 在布局期折叠标记，不改源码。规则与限制见 `docs/ui.md` 的 Mixed 一节。
+- 预览排版参数、进入/离开预览的滚动与选区恢复在 `docs/ui.md`。空状态一律留白，不要加复述状态的提示文案。
+- 设置窗口、外观与偏好持久化在 `settings.go`，值写 `PathUserData/settings.json`。
 
 ## 文件与图片
 
@@ -52,15 +54,18 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 ## 工作台（`workspace.go` / `toolbar.go` / `reading.go`）
 
 - 一行标题栏 + 常驻标签栏，然后才是文档。视图、换行、大纲等常用操作是直接按钮，不加下拉菜单。
-- `tab.setMode` 是唯一视图入口，负责 `flushMixed()`、记录 `lastEdit`、首次进预览时带过阅读位置。
+- `tab.setMode` 是唯一视图入口，记录 `lastEdit`、阅读位置与选区以便预览往返。
 - 阅读模式的查找与大纲跳转基于 `readingState` 的 parser 索引，配 `Options.ObserveBlock` / `DecorateSpans` 回调定位与高亮，不切回源码。
-- 会话恢复写 `PathUserData/workspace.json`：只记已命名的磁盘文档，含标签顺序、视图、视图内滚动、选区、缩放与换行偏好。
+- 会话恢复写 `PathUserData/workspace.json`，记录已命名文档、标签顺序、视图、滚动、选区与缩放。偏好设置写 `PathUserData/settings.json`，两者都在 `PathUserData` 下。
 - 高亮按语言分流：HTML 走 HTML 语言与 `htmlSource` 主题，其余走 Markdown。`.html` 曾误用 Markdown 高亮，整行标签刷成同一块亮绿。
 - 细节、色值与决策原因见 `docs/ui.md`。
 
 ## 未验证（不要当成已通过）
 
+`make dogfood` 已在真实窗口跑通打开、编辑、Mixed、预览往返与保存。安装版能启动并显示原生窗口。
+
+- Dock 图标的实际观感（已缩小包内图形并显式设置 Dock tile，未并排复核）。
+- 系统默认应用的切换（`NSWorkspace` 会弹系统确认，未实测）。
 - 系统保存/打开面板、Finder 双击与「打开方式」、真实剪贴板粘贴。
-- 真实窗口截图、真实 Finder 拖放、系统菜单快捷键在真实窗口里的触发、中文输入法、触控板滚动与大文件（MB 级）性能。
-- 混合模式每次进出块会重解析前后两段，长文档成本未测。
+- 真实 Finder 拖放、系统菜单快捷键在真实窗口里的触发、中文输入法、触控板滚动与大文件（MB 级）性能。
 - 公式在多行块、复杂 TeX（`\begin{align}` 等）未逐一验证。

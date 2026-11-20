@@ -45,6 +45,59 @@ source = target.read_text().replace(
 					out.add(i+end+1, TokenPunctuation)""",
 )
 target.write_text(source)
+target = local / "ui/editor/view.go"
+source = target.read_text().replace(
+    "\tinlays []inlay",
+    "\tinlays []inlay\n\tsyntaxMasks []SyntaxMask",
+).replace(
+    "\tsegInlay\n",
+    "\tsegInlay\n\tsegMask\n",
+).replace(
+    """	inl := v.inlaysIn(l.start, l.start+len(s))
+	if strings.IndexByte(s, '\\t') < 0 && len(inl) == 0 {""",
+    """	inl := v.inlaysIn(l.start, l.start+len(s))
+	masks := v.syntaxMasksIn(l.start, l.start+len(s))
+	if strings.IndexByte(s, '\\t') < 0 && len(inl) == 0 && len(masks) == 0 {""",
+).replace(
+    """	for i, r := range s {
+		emitInlays(i)
+		if r == '\\t' {""",
+    """	for i, r := range s {
+		if i < textFrom {
+			continue
+		}
+		emitInlays(i)
+		if len(masks) != 0 && masks[0].Start == l.start+i {
+			m := masks[0]
+			masks = masks[1:]
+			flush(i)
+			textFrom = m.End - l.start
+			l.segs = append(l.segs, dispSeg{disp: b.Len(), from: i, to: textFrom, kind: segMask})
+			b.WriteString(m.Display)
+			col += utf8.RuneCountInString(m.Display)
+			continue
+		}
+		if r == '\\t' {""",
+).replace(
+    """		case segTab:
+			if col == s.from {""",
+    """		case segMask:
+			if s.from <= col && col < s.to {
+				return s.disp
+			}
+			if col == s.to {
+				return s.disp + segLen(l, i)
+			}
+		case segTab:
+			if col == s.from {""",
+).replace(
+    "\tcase segTab:\n\t\tif d-s.disp",
+    "\tcase segTab, segMask:\n\t\tif d-s.disp",
+).replace(
+    "|| len(v.inlaysIn(at, at+len(s))) > 0 {",
+    "|| len(v.inlaysIn(at, at+len(s))) > 0 || len(v.syntaxMasksIn(at, at+len(s))) > 0 {",
+)
+target.write_text(source + "\n" + pathlib.Path("scripts/mygo-syntax-masks.go.txt").read_text())
 target = local / "ui/markdown/view.go"
 source = target.read_text()
 source = source.replace(

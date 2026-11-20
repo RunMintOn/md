@@ -9,18 +9,19 @@ import (
 const (
 	titleHeight      = 36
 	controlRadius    = 6
-	documentMeasure  = 690
+	previewMeasure   = 940
+	previewTopInset  = 25
 	sourceLineHeight = 1.55
 )
 
 var sourceFont = ui.Font{Family: "monospace", Size: 14}
 
 type editorStyle struct {
-	ui                            ui.Theme
-	chrome, strip, paper, current ui.Color
-	source, htmlSource            editor.Theme
-	markdown, compactMarkdown     markdown.Theme
-	reading                       [2][len(zoomLevels)]markdown.Theme
+	ui                             ui.Theme
+	chrome, strip, paper, current  ui.Color
+	source, htmlSource, liveSource editor.Theme
+	markdown, compactMarkdown      markdown.Theme
+	reading                        [2][len(zoomLevels)]markdown.Theme
 }
 
 var (
@@ -74,9 +75,16 @@ func newEditorStyle(dark bool) *editorStyle {
 		s.htmlSource.Tokens[editor.TokenComment] = s.htmlSource.Tokens[editor.TokenMeta]
 	}
 	s.markdown = *markdown.DefaultTheme(&s.ui)
-	s.markdown.FontSize = 15
-	s.markdown.LineHeight = 1.54
-	s.markdown.BlockSpacing = .88
+	s.liveSource = s.source
+	s.liveSource.Background = s.paper
+	for _, k := range []editor.TokenKind{editor.TokenHeading, editor.TokenStrong, editor.TokenEmphasis} {
+		s.liveSource.Tokens[k] = editor.TokenStyle{
+			Color: s.source.Text, Bold: k != editor.TokenEmphasis, Italic: k == editor.TokenEmphasis,
+		}
+	}
+	s.markdown.FontSize = 16
+	s.markdown.LineHeight = 1.5
+	s.markdown.BlockSpacing = 1
 	s.markdown.Headings[0] = markdown.HeadingStyle{Size: 1.95, Weight: 720, Top: 1.35, Bottom: .66, Rule: true}
 	s.markdown.Headings[1] = markdown.HeadingStyle{Size: 1.47, Weight: 650, Top: 1.25, Bottom: .56, Rule: true}
 	s.markdown.CodeBlockRadius = controlRadius
@@ -118,6 +126,6 @@ func readingWidth(w float32, t *tab) float32 {
 	return w
 }
 
-func documentInset(width float32) float32 {
-	return min(30, max(12, width*.055))
+func previewInset(width float32) float32 {
+	return min(25, max(12, width*.05))
 }
