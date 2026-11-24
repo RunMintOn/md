@@ -20,6 +20,13 @@
 
 脚本用 `str.replace`，**匹配串必须和上游源码逐字节一致**。左侧 Diff 编辑和 `scripts/mygo_views.py` 中的补丁都有匹配校验。升级 MyGo 后还需检查其余补丁，并运行构建和测试。
 
+补丁的适用条件：
+
+- Diff 补丁把 `hunkWords` 换成 `{offset, rows}`，行内差异在 `wordsAt` 按绘制的行惰性计算并缓存。`alignBySimilarity` 只在行长不相等且 `short <= 4096/(long-short+1)` 时调用，与原判断等价。`difflayout.go` 里 `pairing()` 的调用只取 `offset`。
+- `wrapLinesNow` 依赖 `view.heights.wraps.known` 与 `text.EachLine`。纯文本按行批量测量换行，避开 shaping 缓存；有样式时仍走 `v.line`。
+- 行内图片复用 `copy.go` 里原本给行内公式用的对象机制。`Options.InlineImageWidth` 由 `main.go` 按分栏宽度传入，0 表示窗口宽度。窄列（引用、列表、表格单元格）在 `inlineImageWidth` 里收缩。段落缓存键里包含宽度和等待图片的加载状态，图片加载完成后自动重建。
+- `DecorateSpans` 用于查找高亮，`reading.go::highlightMatch` 跳过 `ObjectWidth != 0` 的 span，避免把行内对象切断。
+
 `SetSyntaxMasks` 补丁（`scripts/mygo-syntax-masks.go.txt`）把新文件内容追加到 `ui/editor/view.go` 末尾（同包），并在 `display()`、`toDisp()`、`fromDisp()`、`measureWraps()` 里加 `segMask` 分支。**这是最脆的一处**：它假定 `display()` 的 `for i, r := range s` 循环与 `emitInlays(i)` 调用点原样存在。升级后验证三件事：非选区行仍显示原文、在 mask 中间点鼠标不丢光标、带 mask 的行仍能折行。
 
 **坑：不要用 `shutil.copyfile` 往 `.build/mygo` 写新文件。** 拷贝出的模块可能只读，会以 `PermissionError` 中断构建；追加到已存在文件里没这个问题。

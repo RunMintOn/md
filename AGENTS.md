@@ -4,7 +4,8 @@
 
 - 改界面、控件、配色：先读 `docs/ui.md`（设计令牌、工具栏与标签栏规则、Mixed/预览/设置、已确认的产品决策）。
 - 改 MyGo 相关代码、升级依赖、用到陌生 API：先读 `docs/mygo.md`（`prepare-mygo.py` 的补丁清单与失效条件、可用 API 事实、踩坑）。
-- 改完交互或视图要自己看真实窗口、或要安装到 `~/Applications`：读 `docs/dogfood.md`（`make dogfood` 与安装、安装版验证）。
+- 改完交互或视图要自己看真实窗口、或要安装到 `~/Applications`：读 `docs/dogfood.md`（`make dogfood` 与安装、会话保护、安装版验证、启动台图标缓存）。
+- 预览里图片、公式与查找高亮共用行内对象与 `DecorateSpans`，改其中一处先读 `docs/mygo.md` 的补丁适用条件；Diff 粘贴性能用 `BenchmarkDiffPaste` 复测。
 
 ## 入口
 
@@ -62,9 +63,9 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 未验证（不要当成已通过）
 
-`make dogfood` 已在真实窗口跑通打开、编辑、Mixed、预览往返与保存。安装版能启动并显示原生窗口。
+`make dogfood` 已在真实窗口跑通打开、编辑、Mixed、预览往返与保存。安装版能启动并显示原生窗口。Diff 粘贴性能只在离屏基准里测过（`BenchmarkDiffPaste`），真实窗口未计时。
 
-- Dock 图标的实际观感（已缩小包内图形并显式设置 Dock tile，未并排复核）。
+- 启动台图标已在本机安装版验证并刷新缓存；与其他 Dock 邻居的并排观感仍需人眼判断，见 `docs/dogfood.md`「安装版验证」。
 - 系统默认应用的切换（`NSWorkspace` 会弹系统确认，未实测）。
 - 系统保存/打开面板、Finder 双击与「打开方式」、真实剪贴板粘贴。
 - 真实 Finder 拖放、系统菜单快捷键在真实窗口里的触发、中文输入法、触控板滚动与大文件（MB 级）性能。
