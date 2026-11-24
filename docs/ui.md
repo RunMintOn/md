@@ -85,7 +85,7 @@
 ## 应用图标与 Dock
 
 - 源图 `assets/01_hash_cursor.svg`（1024 画布）。`scripts/build-icon.swift` 在绘制时内缩画布约 9.75%，让可见图形占宽约 81%，对齐 MarkEdit 的 206/256 ≈ 80%。
-- **坑：macOS 按文件名缓存 `CFBundleIconFile`。** 用同一个 `AppIcon.icns` 替换包内文件后，Finder 与 Dock 仍显示旧图。改资源名（`AppIconInset.icns`）并递增 `CFBundleVersion` 才生效。
+- **坑：macOS 可能按应用路径缓存旧图标。** 已安装的包与构建包即使包含相同的 `.icns`，`NSWorkspace.icon(forFile:)` 也可能给安装路径返回旧图。更新包时改资源名并递增 `CFBundleVersion`。当前资源名为 `MarkdownEditor.icns`。
 - **坑：仅换包内图片时，已运行实例的 Dock 仍是满幅。** 兜底是启动时读包内图标显式赋给 `NSApp.applicationIconImage` 并设置 `NSDockTile.contentView`，见 `settings_darwin.m::mdLoadDockIcon`。
 - 卡片（无背景的 hash）导出到 1024 平方画布上会因内缩而变小；若要保留满幅观感，需要另做一份 macOS 专用组合图。
 - 大纲面板固定在左侧，宽度 `min(208, max(146, window*.235))`，由 `⌘⌥1` 或工具栏切换；点击标题在阅读模式走 `reveal`，在源码模式走 `LineOf` + `ScrollTo`。

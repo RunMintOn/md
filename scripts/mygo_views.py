@@ -1,0 +1,265 @@
+def replace(path, old, new):
+    source = path.read_text()
+    if source.count(old) != 1:
+        raise SystemExit(f"MyGo's {path.name} changed near {old.splitlines()[0]!r}.")
+    path.write_text(source.replace(old, new))
+
+
+def patch_diff(editor):
+    # An aligned hunk needs the pairing offset up front. Only painted
+    # rows need their two lines tokenized and compared.
+    model = editor / "diffmodel.go"
+    source = model.read_text()
+    start = source.index("type hunkWords struct {")
+    end = source.index("// alignBySimilarity", start)
+    replace(model, source[start:end], """type wordPair struct {
+	old, new []diffRange
+}
+
+type hunkWords struct {
+	offset int
+	rows   map[int]wordPair // by paired old line
+}
+
+func (d *diffModel) pairing(i int, mode DiffInline) *hunkWords {
+	h := d.hunks[i]
+	key := wordKey{h.A0, h.A1, h.B0, h.B1, mode}
+	if w, ok := d.words[key]; ok {
+		return w
+	}
+	if d.words == nil {
+		d.words = map[wordKey]*hunkWords{}
+	}
+	w := &hunkWords{}
+	d.words[key] = w
+	short, long := min(h.A1-h.A0, h.B1-h.B0), max(h.A1-h.A0, h.B1-h.B0)
+	if mode != DiffInlineNone && short > 0 && short != long && short <= 4096/(long-short+1) {
+		w.offset = alignBySimilarity(ropeLines(d.oldText, h.A0, h.A1), ropeLines(d.newText, h.B0, h.B1))
+	}
+	return w
+}
+
+func (d *diffModel) wordsAt(i, line int, old bool, mode DiffInline) []diffRange {
+	h := d.hunks[i]
+	if mode == DiffInlineNone || h.A0 == h.A1 || h.B0 == h.B1 {
+		return nil
+	}
+	w := d.pairing(i, mode)
+	offset := w.offset
+	if h.A1-h.A0 > h.B1-h.B0 {
+		offset = -offset
+	}
+	a, b := line, line-h.A0+h.B0+offset
+	if !old {
+		a, b = line-h.B0+h.A0-offset, line
+	}
+	if a < h.A0 || a >= h.A1 || b < h.B0 || b >= h.B1 {
+		return nil
+	}
+	pair, ok := w.rows[a]
+	if !ok {
+		if d.oldText.LineEnd(a)-d.oldText.LineStart(a) <= 1000 &&
+			d.newText.LineEnd(b)-d.newText.LineStart(b) <= 1000 {
+			pair.old, pair.new = inlineDiff(d.oldText.Line(a), d.newText.Line(b), mode)
+		}
+		if w.rows == nil {
+			w.rows = make(map[int]wordPair)
+		}
+		w.rows[a] = pair
+	}
+	if old {
+		return pair.old
+	}
+	return pair.new
+}
+
+""")
+    side = editor / "diffside.go"
+    replace(side, """	w := d.model.wordsOf(i, d.Inline)
+	if s.old {
+		return w.oldWords[line]
+	}
+	return w.newWords[line]""", "	return d.model.wordsAt(i, line, s.old, d.Inline)")
+    replace(side, "\twords := d.model.wordsOf(b.hunk, d.Inline)\n", "")
+    replace(side, """		for _, pl := range lines {
+			l := pl.l
+			ov.colorsOf(l, &cc)""", """		for _, pl := range lines {
+			l := pl.l
+			words := d.model.wordsAt(b.hunk, pl.line, true, d.Inline)
+			ov.colorsOf(l, &cc)""")
+    replace(side, "range words.oldWords[pl.line]", "range words")
+
+    # Alignment needs row counts. Batch the plain-text measurement so
+    # a large paste does not shape and cache every line in the hunk.
+    layout = editor / "difflayout.go"
+    replace(layout, "d.model.wordsOf(hi, d.Inline)", "d.model.pairing(hi, d.Inline)")
+    replace(layout, """			for i := h.A0; i < h.A1; i++ {
+				viewA.wrapLineNow(i)
+			}
+			for i := h.B0; i < h.B1; i++ {
+				viewB.wrapLineNow(i)
+			}""", """			viewA.wrapLinesNow(h.A0, h.A1)
+			viewB.wrapLinesNow(h.B0, h.B1)""")
+    replace(layout, """// wrapLineNow measures the wraps of a line, if not yet.
+func (v *view) wrapLineNow(i int) {
+	w := &v.heights.wraps
+	if !w.on || i < 0 || i >= len(w.extra) || w.extra[i] != wrapUnknown {
+		return
+	}
+	v.line(i)
+}""", """// wrapLinesNow measures the wraps needed to align changed lines.
+func (v *view) wrapLinesNow(from, to int) {
+	w := &v.heights.wraps
+	if !w.on || w.known == len(w.extra) {
+		return
+	}
+	v.text.EachLine(from, to, func(i, at int, s string) bool {
+		if w.extra[i] == wrapUnknown {
+			if v.hl != nil && v.styled {
+				v.line(i)
+			} else {
+				v.measureWrap(i, at, s)
+			}
+		}
+		return true
+	})
+}""")
+    view = editor / "view.go"
+    replace(view, """		disp := s
+		if strings.IndexByte(s, '\\t') >= 0 || len(v.inlaysIn(at, at+len(s))) > 0 || len(v.syntaxMasksIn(at, at+len(s))) > 0 {
+			l := &lineLayout{n: i, start: at, text: s}
+			v.display(l)
+			disp = l.disp
+		}
+		w.set(i, len(v.wrapBreaks(disp, nil))+1)""", "		v.measureWrap(i, at, s)")
+    replace(view, "// measureWraps measures the wraps", """func (v *view) measureWrap(i, at int, s string) {
+	disp := s
+	if strings.IndexByte(s, '\\t') >= 0 || len(v.inlaysIn(at, at+len(s))) > 0 || len(v.syntaxMasksIn(at, at+len(s))) > 0 {
+		l := &lineLayout{n: i, start: at, text: s}
+		v.display(l)
+		disp = l.disp
+	}
+	v.heights.wraps.set(i, len(v.wrapBreaks(disp, nil))+1)
+}
+
+// measureWraps measures the wraps""")
+
+
+def patch_inline_images(markdown):
+    image = markdown / "image.go"
+    replace(image, """// image returns the image at url once loaded, starting to load it the
+// first time.
+func (st *viewState) image(c *ui.Context, url string) ui.ImageSource {""", """// imageEntry starts loading the image the first time a view needs it.
+func (st *viewState) imageEntry(c *ui.Context, url string) *imageEntry {""")
+    replace(image, """	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.src
+}""", """	return e
+}
+
+func (e *imageEntry) result() (ui.ImageSource, bool) {
+	if e == nil {
+		return nil, true
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.src, e.done
+}
+
+func (st *viewState) inlineImageWidth(b *parser.Block, width float32) float32 {
+	for p := b.Parent; p > 0; p = st.doc.Block(p).Parent {
+		switch st.doc.Block(p).Kind {
+		case parser.Quote:
+			width -= st.th.QuoteBarWidth + st.th.em(0.85)
+		case parser.List:
+			width -= st.th.em(st.th.ListIndent)
+		}
+	}
+	if b.Kind == parser.TableCell {
+		width = min(width, st.th.em(st.th.TableMaxColumn))
+	}
+	return max(1, width)
+}
+
+func (st *viewState) inlineImage(c *ui.Context, url string, width float32) (InlineObject, *imageEntry) {
+	e := st.imageEntry(c, url)
+	src, done := e.result()
+	if !done {
+		return InlineObject{}, e
+	}
+	w, h := ui.ImageSize(src)
+	if w <= 0 || h <= 0 {
+		return InlineObject{}, nil
+	}
+	scale := min(1, width/w)
+	return InlineObject{Width: w*scale, Height: h*scale, Draw: func(p *ui.Painter, r ui.Rect) {
+		p.Image(src, r, ui.Contain)
+	}}, nil
+}""")
+    replace(image, "src := st.image(c, n.Dest)", "src, _ := st.imageEntry(c, n.Dest).result()")
+
+    spans = markdown / "spans.go"
+    replace(spans, "	objects []mathObject", "	objects []inlineObject\n	waitingImages []*imageEntry")
+    replace(spans, """// mathObject is math within a paragraph that Options.InlineMath made an
+// object of: its rune, the source of the math, delimiters included, and
+// how it draws.
+type mathObject struct {""", """// inlineObject maps a drawn object to its rune and range in the source.
+type inlineObject struct {""")
+    replace(spans, """	// objects are its math drawn by the app, in order: a slice of each
+	// build's own, which the view's drawing keeps.""", """	// objects are the images and math drawn in the text, in rune order.""")
+    replace(spans, "	math func(tex string, size float32) (InlineObject, bool)", """	math func(tex string, size float32) (InlineObject, bool)
+	image func(url string) (InlineObject, *imageEntry)""")
+    replace(spans, """			// Images within text show their description; a paragraph of
+			// images alone shows the images (see imagesOnly).""", """			if !n.Pending {
+				obj, waiting := sb.image(n.Dest)
+				if waiting != nil {
+					sb.p.waitingImages = append(sb.p.waitingImages, waiting)
+				}
+				if sb.addObject(n, obj, sb.th.FontSize, link) {
+					continue
+				}
+			}""")
+    replace(spans, """	if !ok || !(o.Width > 0) {
+		return false
+	}
+	p := sb.p
+	p.objects = append(p.objects, mathObject{""", """	return ok && sb.addObject(n, o, size, link)
+}
+
+func (sb *spanBuilder) addObject(n *parser.Inline, o InlineObject, size float32, link int) bool {
+	if !(o.Width > 0) {
+		return false
+	}
+	p := sb.p
+	p.objects = append(p.objects, inlineObject{""")
+
+    view = markdown / "view.go"
+    replace(view, "\tLoadImage func(url string) (ui.ImageSource, error)", """	LoadImage func(url string) (ui.ImageSource, error)
+	// InlineImageWidth limits images within text to the available width.
+	// Zero uses the window width.
+	InlineImageWidth float32""")
+    replace(view, "	p          para\n}", "	p          para\n	imageWidth float32\n}")
+    replace(view, "func (st *viewState) para(i int, base spanStyle) *para {", """func (st *viewState) para(c *ui.Context, i int, base spanStyle) *para {""")
+    replace(view, """	if pc.ok && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && !pc.p.fading && !fading && !b.Healed() {""", """	width := st.o.InlineImageWidth
+	if width <= 0 {
+		width, _ = c.Size()
+	}
+	loaded := slices.ContainsFunc(pc.p.waitingImages, func(e *imageEntry) bool {
+		_, done := e.result()
+		return done
+	})
+	if pc.ok && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && pc.imageWidth == width && !loaded && !pc.p.fading && !fading && !b.Healed() {""")
+    replace(view, """	sb.math = st.o.InlineMath
+	sb.build(&pc.p, base)""", """	sb.math = st.o.InlineMath
+	pc.imageWidth = width
+	sb.image = func(url string) (InlineObject, *imageEntry) {
+		return st.inlineImage(c, url, st.inlineImageWidth(b, width))
+	}
+	sb.build(&pc.p, base)
+	sb.image = nil""")
+    replace(view, "p := st.para(i, base)", "p := st.para(c, i, base)")
+    replace(view, "func(o mathObject, at int)", "func(o inlineObject, at int)")
+    replace(markdown / "table.go", "p := st.para(cell, s)", "p := st.para(c, cell, s)")
+    copy = markdown / "copy.go"
+    replace(copy, """// math drawn as objects, as $x_i$, in place of their characters.""", """// objects drawn inline, in place of their replacement characters.""")
+    replace(copy, "func(o mathObject, r int)", "func(o inlineObject, r int)")

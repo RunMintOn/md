@@ -2,6 +2,8 @@ import pathlib
 import shutil
 import subprocess
 
+from mygo_views import patch_diff, patch_inline_images
+
 subprocess.run(["go", "mod", "download", "github.com/egoist/mygo"], check=True)
 module = pathlib.Path(subprocess.check_output(
     ["go", "list", "-m", "-f", "{{.Dir}}", "github.com/egoist/mygo"],
@@ -160,6 +162,8 @@ source = target.read_text().replace(
 				el := ui.RichText(c, spans...)""",
 )
 target.write_text(source)
+patch_diff(local / "ui/editor")
+patch_inline_images(local / "ui/markdown")
 shutil.copyfile("go.mod", build / "editor.mod")
 shutil.copyfile("go.sum", build / "editor.sum")
 subprocess.run([

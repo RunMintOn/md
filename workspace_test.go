@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -46,6 +47,16 @@ func TestReadingShortcutsAndOutline(t *testing.T) {
 	doc.scroll.Y = 0
 	if err := view.Click("Outline"); err != nil {
 		t.Fatal(err)
+	}
+	row, ok := view.Find("Final heading")
+	if !ok {
+		t.Fatal("outline is missing the final heading")
+	}
+	view.Move(row.X+row.W/2, row.Y+row.H/2)
+	texts := len(view.Texts())
+	view.Advance(time.Second)
+	if len(view.Texts()) != texts {
+		t.Fatal("hovering an outline entry displayed a duplicate title")
 	}
 	if err := view.Click("Final heading"); err != nil {
 		t.Fatal(err)

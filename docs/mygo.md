@@ -11,18 +11,32 @@
 | 文件 | 内容 | 作用 |
 | --- | --- | --- |
 | `ui/editor/diffview.go` | `readOnly: old \|\| !d.Editable` → `readOnly: !d.Editable` | 让 Diff 左侧可编辑 |
+| `ui/editor/diffmodel.go`、`diffside.go`、`difflayout.go`、`view.go` | 按绘制的行计算词级差异，批量测量换行高度 | 加快粘贴大量文本后的更新 |
 | `ui/editor/lexers.go` | Markdown lexer 把 `#`、行内代码反引号、链接 `[]()` 切成独立 token | 让标点能单独着色，接近 MarkEdit |
 | `ui/editor/view.go` | `SetSyntaxMasks` 在布局时替换指定的单行字节范围 | Mixed 的命中、选区和撤销沿用源码偏移 |
 | `ui/markdown/view.go` | `Options.ObserveBlock`、`Options.DecorateSpans` 两个回调 + 调用点 | 阅读模式跳转定位、搜索高亮 |
 | `ui/markdown/code.go` | 代码块按 chunk 应用 `DecorateSpans` | 高亮能落进代码块 |
+| `ui/markdown/image.go`、`spans.go`、`view.go`、`table.go`、`copy.go` | 段落内的图片复用行内对象和异步图片缓存 | 在同一段落中显示文字和图片 |
 
-脚本用 `str.replace`，**匹配串必须和上游源码逐字节一致**，改完上游被 gofmt 重排过就匹配不上。只有 diffview 那处有 `raise SystemExit` 校验，其余各处匹配失败都会静默不生效，只能靠构建与测试发现。升级 MyGo 后逐条确认：`ObserveBlock` 出现在 `ui/markdown/view.go` 的 `Options` 里，`DecorateSpans` 在 `blocks()` 与 `code.go` 的 chunk 循环里各被调用一次。
+脚本用 `str.replace`，**匹配串必须和上游源码逐字节一致**。左侧 Diff 编辑和 `scripts/mygo_views.py` 中的补丁都有匹配校验。升级 MyGo 后还需检查其余补丁，并运行构建和测试。
 
 `SetSyntaxMasks` 补丁（`scripts/mygo-syntax-masks.go.txt`）把新文件内容追加到 `ui/editor/view.go` 末尾（同包），并在 `display()`、`toDisp()`、`fromDisp()`、`measureWraps()` 里加 `segMask` 分支。**这是最脆的一处**：它假定 `display()` 的 `for i, r := range s` 循环与 `emitInlays(i)` 调用点原样存在。升级后验证三件事：非选区行仍显示原文、在 mask 中间点鼠标不丢光标、带 mask 的行仍能折行。
 
 **坑：不要用 `shutil.copyfile` 往 `.build/mygo` 写新文件。** 拷贝出的模块可能只读，会以 `PermissionError` 中断构建；追加到已存在文件里没这个问题。
 
 不要在 `.build/mygo` 手改：每次 `make` 都会被脚本覆盖。也不要改 GOMODCACHE，`go test -overlay` 无法覆盖那里（Go 直接拒绝），复制 + modfile 是唯一可行方案。
+
+## 专项验证
+
+`make test` 覆盖分栏中的行内图片和大纲交互。可用以下命令验证 MyGo 的 Diff 和 Markdown，并复测粘贴开销。
+
+```sh
+go test -modfile=.build/editor.mod github.com/egoist/mygo/ui/editor -run Diff
+go test -modfile=.build/editor.mod github.com/egoist/mygo/ui/markdown
+go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
+```
+
+本轮离屏测试中，另一侧已有两万行时粘贴两万行，由约 124 ms 降至约 30 ms。真实窗口粘贴尚未计时。完整 MyGo 编辑器测试的 `TestTokenizers` 在旧 Markdown lexer 补丁下会因 `# Title` 产生零长度 token 而失败，已在修改前的提交中复现。
 
 ## 常用 API 事实
 

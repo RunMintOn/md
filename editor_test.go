@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -71,6 +75,57 @@ func TestSaveImageAndProtectDraft(t *testing.T) {
 	}
 	if disk, _ := os.ReadFile(path); string(disk) != "Other editor\n" {
 		t.Fatalf("disk overwritten with %q", disk)
+	}
+}
+
+func TestPreviewRendersImageInText(t *testing.T) {
+	pixels := image.NewRGBA(image.Rect(0, 0, 600, 180))
+	magenta := color.RGBA{R: 255, B: 255, A: 255}
+	cyan := color.RGBA{G: 255, B: 255, A: 255}
+	draw.Draw(pixels, image.Rect(0, 0, 500, 180), image.NewUniform(magenta), image.Point{}, draw.Src)
+	draw.Draw(pixels, image.Rect(500, 0, 600, 180), image.NewUniform(cyan), image.Point{}, draw.Src)
+	var data bytes.Buffer
+	if err := png.Encode(&data, pixels); err != nil {
+		t.Fatal(err)
+	}
+	const photo = "![Photo](attachment:paste.png)"
+	for _, tc := range []struct{ name, markdown string }{
+		{"same line", "Before " + photo},
+		{"soft break", "Before\n" + photo},
+		{"separate paragraphs", "Before\n\n" + photo},
+		{"linked image", "Before [" + photo + "](https://example.com)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := &application{drawing: newDrawing()}
+				a.add([]byte(tc.markdown), "")
+				a.active.mode = splitMode
+				a.active.doc.pending["paste.png"] = data.Bytes()
+				view := ui.NewTester(a.view, 600, 350)
+				synctest.Wait()
+				view.Frame()
+				got := view.Image()
+				var left, right bool
+				for y := got.Bounds().Min.Y; y < got.Bounds().Max.Y; y++ {
+					for x := 300; x < got.Bounds().Max.X; x++ {
+						switch got.RGBAAt(x, y) {
+						case magenta:
+							left = true
+						case cyan:
+							right = true
+						}
+					}
+				}
+				if !left || !right {
+					t.Fatal("split preview did not draw the full width of the attached image")
+				}
+				if tc.name == "soft break" {
+					if out := os.Getenv("MD_EDITOR_SCREENSHOTS"); out != "" {
+						saveTestImage(t, filepath.Join(out, "split-inline-image.png"), got)
+					}
+				}
+			})
+		})
 	}
 }
 
@@ -138,6 +193,44 @@ func TestNativeViewsAndEditableDiff(t *testing.T) {
 	click("Unified")
 	if diff.Layout != editor.DiffUnified {
 		t.Fatal("unified view did not open")
+	}
+}
+
+func BenchmarkDiffPaste(b *testing.B) {
+	for _, n := range []int{200, 2000, 20000} {
+		for _, both := range []bool{false, true} {
+			b.Run(fmt.Sprintf("lines=%d/both=%t", n, both), func(b *testing.B) {
+				var before, after strings.Builder
+				for i := range n {
+					fmt.Fprintf(&before, "line %d before: A local editor with long lines to wrap in a narrow split view.\n", i)
+					fmt.Fprintf(&after, "line %d after: A local editor with different long lines to wrap in a narrow split view.\n", i)
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					b.StopTimer()
+					a := &application{drawing: newDrawing()}
+					a.newDiff()
+					diff := a.active.diff
+					if both {
+						diff.Old.Set(before.String())
+					}
+					view := ui.NewTester(a.view, 930, 570)
+					box, ok := view.Find("Text comparison")
+					if !ok {
+						b.Fatal("comparison view is missing")
+					}
+					view.ClickAt(box.X+box.W*0.75, box.Y+22)
+					view.SetClipboard(after.String())
+					b.StartTimer()
+					view.Command("paste")
+					b.StopTimer()
+					if got := diff.New.String(); got != after.String() {
+						b.Fatal("paste did not update the modified text")
+					}
+					b.StartTimer()
+				}
+			})
+		}
 	}
 }
 

@@ -47,6 +47,8 @@ ditto dist/md.app "$scratch/md.app"
 
 理由：直接 `ditto` 覆盖正在运行的 bundle 会与 LaunchServices 打架；原子交换能让 Finder 与 Dock 看到完整的新包，旧包留在 `.build` 便于回退。
 
+先正常退出 `md`，有草稿就按退出提示保存。已命名的标签会记录到 `~/Library/Application Support/Markdown Editor/workspace.json`，开启恢复设置时下次启动会重新打开。安装前可以把该文件与旧包一起备份。临时 Diff 只存在于内存，退出前需要另存比较内容。
+
 ## 安装版验证
 
 ```sh
@@ -57,5 +59,7 @@ open -n -g --env "HOME=$home" -a "$HOME/Applications/md.app" "$PWD/.build/md-smo
 再用 `NSRunningApplication.runningApplications(withBundleIdentifier:)` 按 `bundleURL` 找到进程，`CGWindowListCopyWindowInfo` 确认有 layer 0 窗口，最后 `terminate()`。`-g` 不抢焦点，独立 `HOME` 不碰用户数据。
 
 **不要** 对用户正在使用的实例做自动化：会抢焦点，也可能触发草稿确认面板。
+
+启动台有独立图标缓存。`NSWorkspace.icon(forFile:)` 可验证系统从应用包取到的图标。更新后若启动台仍显示旧图或通用占位图，先用 `lsregister -f` 重新登记 `~/Applications/md.app`，再征得用户同意重启 Dock。macOS 15 可只读查询 `$(getconf DARWIN_USER_DIR)com.apple.dock.launchpad/db/db`，用 `apps.bundleid` 定位应用，取 `image_cache.image_data` 检查实际缓存。已在安装版验证这一流程，刷新后缓存为 `#` 图标，可见宽度为 206/256，与 Vimpo、Rex 一致。
 
 已验证：安装版能启动、原生窗口显示内容、`make dogfood` 全流程通过。未验证：Dock 并排观感、系统默认应用切换、中文输入法、真实 Finder 双击与拖放、系统保存/打开面板。完整边界见 `AGENTS.md`「未验证」。

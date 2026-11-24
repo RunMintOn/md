@@ -119,7 +119,7 @@ func highlightMatch(spans []ui.Span, start, end int, color ui.Color) []ui.Span {
 	for _, span := range spans {
 		n := len(span.Text)
 		a, b := max(0, start), min(n, end)
-		if a < b {
+		if a < b && span.ObjectWidth == 0 {
 			left, hit, right := span, span, span
 			left.Text, hit.Text, right.Text = span.Text[:a], span.Text[a:b], span.Text[b:]
 			hit.Background, hit.Radius = color, 2
@@ -289,12 +289,11 @@ func (t *tab) outlineView(c *ui.Context, style *editorStyle, width float32) {
 	t.readingIndex()
 	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Background(style.strip).
 		BorderWidth(0, 1, 0, 0).BorderColor(style.ui.Border).Children(func() {
-		ui.Text(c, "Outline").FontSize(12).FontWeight(650).TextColor(style.ui.TextMuted).Padding(12, 13, 7)
 		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).FillWidth().Padding(0, 5, 10).Children(func() {
+			ui.Column(c).FillWidth().Padding(7, 5, 10).Children(func() {
 				for _, h := range t.reading.headings {
 					item := quietButton(c.Key(h.offset), h.label, false).FillWidth().MinWidth(0).
-						Height(28).Justify(ui.Start).Padding(0, 6, 0, 7+float32(h.level-1)*9).Tooltip(h.label)
+						Height(28).Justify(ui.Start).Padding(0, 6, 0, 7+float32(h.level-1)*9)
 					if t.reading.outlineAt == h.offset+1 {
 						item.Background(style.current).TextColor(style.ui.Text)
 					}

@@ -4,9 +4,9 @@
   <key>CFBundleIdentifier</key><string>com.runminton.md-editor</string>
   <key>CFBundleName</key><string>md</string>
   <key>CFBundleExecutable</key><string>md</string>
-  <key>CFBundleIconFile</key><string>AppIconInset.icns</string>
+  <key>CFBundleIconFile</key><string>MarkdownEditor.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>

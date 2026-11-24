@@ -440,6 +440,7 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			} else if y := t.reading.alignY; y != nil {
 				scroll.Y, t.reading.alignY = *y, nil
 			}
+			d.opts.InlineImageWidth = max(1, min(width-2*previewInset(width), measure))
 			pane := ui.Scroll(c.Key("preview")).Fill().Background(style.paper).TrackScroll(scroll)
 			t.reading.previewViewport = pane.Bounds()
 			pane.Children(func() {
