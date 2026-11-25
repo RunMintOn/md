@@ -32,12 +32,11 @@ void mdSetAppearance(int appearance) {
 
 void mdLoadDockIcon(void) {
     @autoreleasepool {
-        NSBundle *bundle = NSBundle.mainBundle;
-        NSString *name = [bundle objectForInfoDictionaryKey:@"CFBundleIconFile"];
-        if (!name) return;
-        NSURL *url = [bundle URLForResource:name withExtension:nil];
+        NSURL *url = [NSBundle.mainBundle URLForResource:@"DockIcon" withExtension:@"png"];
+        if (!url) return;
         NSImage *icon = [[NSImage alloc] initWithContentsOfURL:url];
         if (icon) {
+            icon.size = NSMakeSize(128, 128);
             NSApp.applicationIconImage = icon;
             NSDockTile *tile = NSApp.dockTile;
             NSImageView *view = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, tile.size.width, tile.size.height)];

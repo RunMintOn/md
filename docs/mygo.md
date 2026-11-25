@@ -2,6 +2,8 @@
 
 本项目用固定版本的 MyGo（`go.mod`）做原生 UI，不套 WebView。本文件记录凡是改 UI 代码都用得上的结论。`AGENTS.md` 的构建机制一节是入口，这里给细节。
 
+2026-11-25 查询到的最新 MyGo 是 `v0.10.0`，本次内存优化使用 `v0.7.4` 构建和验证。升级时按下文核对源码补丁。
+
 ## 补丁机制（`scripts/prepare-mygo.py`）
 
 `make test` / `make app` 先跑该脚本，把模块复制到 `.build/mygo`，应用补丁后再生成 `.build/editor.mod`、`editor.sum`（含 `-replace`）。所有编译都带 `-modfile=.build/editor.mod`。

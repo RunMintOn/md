@@ -60,6 +60,8 @@ open -n -g --env "HOME=$home" -a "$HOME/Applications/md.app" "$PWD/.build/md-smo
 
 **不要** 对用户正在使用的实例做自动化：会抢焦点，也可能触发草稿确认面板。
 
+测运行内存用 `footprint -p <PID> --swapped`。对比时固定窗口尺寸，分别量空白窗口、普通 Markdown 预览、渲染 Mermaid 和公式后、回到空白文档并等待 30 秒后。总量会随窗口绘制浮动，`IOSurface` 是图形缓冲，`WebKit malloc` 会随 JavaScriptCore 渲染环境的创建和释放变化。
+
 启动台有独立图标缓存。`NSWorkspace.icon(forFile:)` 可验证系统从应用包取到的图标。更新后若启动台仍显示旧图或通用占位图，先用 `lsregister -f` 重新登记 `~/Applications/md.app`，再征得用户同意重启 Dock（`killall -TERM Dock`）。macOS 15 可只读查询 `$(getconf DARWIN_USER_DIR)com.apple.dock.launchpad/db/db`，用 `apps.bundleid` 定位应用，取 `image_cache.image_data` 检查实际缓存。已在这台机器验证：2026-11 换图标后，只读 `NSWorkspace` 仍返回 824/1024，而启动台 `image_cache` 存着通用占位图；`lsregister -f` 加重启 Dock 后，缓存变为 `#` 图标，可见宽度 206/256，与 Vimpo、Rex 一致。
 
 图标宽度检查用 `NSWorkspace.shared.icon(forFile:)` 的 TIFF 转 `NSBitmapImageRep`，扫描中线 alpha > 0.25 的像素跨度。满幅是 1024/1024，正常约 824/1024。注意同一个包在旧安装位置可能报满幅，这不是打包错误，先复核路径与缓存。

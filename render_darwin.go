@@ -15,32 +15,60 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/png"
+	"time"
 	"unsafe"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 //go:embed assets
 var assets embed.FS
 
+const rendererIdle = 30 * time.Second
+
 type javascript struct {
-	asset string
-	ctx   C.JSGlobalContextRef
+	asset        string
+	ctx          C.JSGlobalContextRef
+	idleDeadline time.Time
 }
 
 func (j *javascript) render(function, source string, option bool) (string, error) {
+	j.idleDeadline = time.Now().Add(rendererIdle)
 	if j.ctx == nil {
 		script, err := assets.ReadFile("assets/" + j.asset)
 		if err != nil {
 			return "", err
 		}
 		j.ctx = C.JSGlobalContextCreate(nil)
+		if mygo.App.IsReady() {
+			j.scheduleRelease(rendererIdle)
+		}
 		if _, err := j.eval(string(script)); err != nil {
 			return "", err
 		}
 	}
 	arg, _ := json.Marshal(source)
 	return j.eval(fmt.Sprintf("%s(%s,%t)", function, arg, option))
+}
+
+func (j *javascript) scheduleRelease(after time.Duration) {
+	time.AfterFunc(after, func() {
+		mygo.RunOnMain(func() {
+			if remaining := j.releaseIfIdle(time.Now()); remaining > 0 {
+				j.scheduleRelease(remaining)
+			}
+		})
+	})
+}
+
+func (j *javascript) releaseIfIdle(now time.Time) time.Duration {
+	if remaining := j.idleDeadline.Sub(now); remaining > 0 {
+		return remaining
+	}
+	C.JSGlobalContextRelease(j.ctx)
+	j.ctx = nil
+	return 0
 }
 
 func (j *javascript) eval(expression string) (string, error) {

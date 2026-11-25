@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -272,6 +273,29 @@ func TestNativeRenderers(t *testing.T) {
 	}
 	if out := os.Getenv("MD_EDITOR_SCREENSHOTS"); out != "" {
 		saveTestImage(t, filepath.Join(out, "diagram.png"), img)
+	}
+}
+
+func TestFormulaAfterRendererIdles(t *testing.T) {
+	r := newDrawing()
+	const tex = `\frac{x}{2}`
+	f := r.formula(tex, false)
+	if f.svg == nil {
+		t.Fatal("initial formula did not render")
+	}
+	r.mathJS.releaseIfIdle(time.Now())
+	if r.mathJS.ctx == nil {
+		t.Fatal("active renderer was released")
+	}
+	r.mathJS.releaseIfIdle(time.Now().Add(time.Minute))
+	if r.mathJS.ctx != nil {
+		t.Fatal("idle renderer was retained")
+	}
+	if got := r.formula(tex, false); got.svg != f.svg || r.mathJS.ctx != nil {
+		t.Fatal("cached formula required the renderer again")
+	}
+	if got := r.formula(`\sqrt{x}`, false); got.svg == nil || r.mathJS.ctx == nil {
+		t.Fatal("new formula did not render after release")
 	}
 }
 

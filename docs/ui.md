@@ -72,6 +72,7 @@
 - **坑：不要在 `ObserveBlock` 里直接写 `scroll.Y`，也不要 `ScrollState.ScrollTo`。** 前者会被当帧布局回写覆盖，后者依赖动画帧，离屏或静止的真窗口不推帧，会卡在文首。
 - 离开预览：先恢复选区（`previewEntrySelection`）再 `SetScrollY`。顺序相反时 `SetSelections` 的 reveal 会把滚动带偏，光标位置也跟着变。
 - 大纲跳转到预览位置仍走 `reveal()` + `pending`，不要与 `alignY` 混用。
+- Mermaid 和公式各自按需启动 JavaScriptCore 渲染环境。30 秒没有生成新图形就释放环境，已生成的图形继续从缓存读取。
 
 ## 设置窗口（`settings.go` / `settings_darwin.*`）
 
@@ -86,7 +87,7 @@
 
 - 源图 `assets/01_hash_cursor.svg`（1024 画布）。`scripts/build-icon.swift` 在绘制时内缩画布约 9.75%，让可见图形占宽约 81%，对齐 MarkEdit 的 206/256 ≈ 80%。
 - **坑：macOS 可能按应用路径缓存旧图标。** 已安装的包与构建包即使包含相同的 `.icns`，`NSWorkspace.icon(forFile:)` 也可能给安装路径返回旧图。更新包时改资源名并递增 `CFBundleVersion`。当前资源名为 `MarkdownEditor.icns`。
-- **坑：仅换包内图片时，已运行实例的 Dock 仍是满幅。** 兜底是启动时读包内图标显式赋给 `NSApp.applicationIconImage` 并设置 `NSDockTile.contentView`，见 `settings_darwin.m::mdLoadDockIcon`。
+- **坑：仅换包内图片时，已运行实例的 Dock 仍是满幅。** 启动时用同一套图标生成的 256 像素 `DockIcon.png` 设置 `NSApp.applicationIconImage` 和 `NSDockTile.contentView`。Finder 和启动台继续从应用包读取 `MarkdownEditor.icns`。
 - 卡片（无背景的 hash）导出到 1024 平方画布上会因内缩而变小；若要保留满幅观感，需要另做一份 macOS 专用组合图。
 - 大纲面板固定在左侧，宽度 `min(208, max(146, window*.235))`，由 `⌘⌥1` 或工具栏切换；点击标题在阅读模式走 `reveal`，在源码模式走 `LineOf` + `ScrollTo`。
 - 阅读主题按缩放和可用宽度选：`style.readingTheme(zoom, width)`，宽度 <305 用 compact 主题（缩窄表格列、减小内边距）。
