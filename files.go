@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"os"
 	"slices"
 
 	"github.com/egoist/mygo"
@@ -14,7 +13,7 @@ func (a *application) pick() {
 	a.window()
 	a.dialog(func(win *mygo.Window) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent: win, Title: "Open Markdown", Multiple: true, Filters: markdownFilter,
+			Parent: win, Title: "Open Text Files", Multiple: true,
 		})
 		mygo.RunOnMain(func() {
 			a.error(err)
@@ -55,9 +54,13 @@ func (a *application) save(win *mygo.Window, t *tab, as bool) bool {
 		if suggested == "" {
 			suggested = "Untitled.md"
 		}
+		var filters []mygo.FileFilter
+		if d.isMarkdown() {
+			filters = markdownFilter
+		}
 		var err error
 		path, err = mygo.Dialog.Save(mygo.SaveDialogOptions{
-			Parent: win, Title: "Save Markdown", DefaultPath: suggested, Filters: markdownFilter,
+			Parent: win, Title: "Save As", DefaultPath: suggested, Filters: filters,
 			CreateDirectories: true,
 		})
 		if err != nil || path == "" {
@@ -73,6 +76,9 @@ func (a *application) save(win *mygo.Window, t *tab, as bool) bool {
 			}
 			err = d.save(path, overwrite)
 			if err == nil {
+				if !d.isMarkdown() {
+					t.setMode(sourceMode)
+				}
 				a.status = ""
 				a.noteRecent(path)
 			}
@@ -111,7 +117,7 @@ func (a *application) revert(t *tab) {
 			mygo.RunOnMain(func() { a.error(err) })
 			return
 		}
-		data, err := os.ReadFile(t.doc.path)
+		data, err := readTextFile(t.doc.path)
 		mygo.RunOnMain(func() {
 			if err == nil {
 				t.doc.reset(data)

@@ -65,7 +65,8 @@ go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 - 编辑器：`editor.State` 的 `Theme`、`Font`、`SoftWrap`、`Placeholder`、`OnInput`、`FitContent`、`ScrollY/SetScrollY`、`LineTop`、`ScrollTo`、`Selection/SetSelections`、`Select`、`Insert`、`CursorPos`、`Run(Command)`。`Command` 含 `Find`、`FindNext`、`FindPrevious`、`FindReplace`。
 - 行内显示：`State.SetInlays([]Inlay)` 插入显示提示。`State.SetReplacements([]Replacement)` 用 `Text` 替换源码范围的显示内容，源码偏移、复制和撤销仍基于原内容。
 - 截图：`Window.CapturePage()` 返回 PNG，对 `Content` 窗口会重画一帧再取。**离屏或被遮挡的窗口不会自行推帧**，需要推进布局时就把 `CapturePage` 当作「再画一帧」用；`ScrollState.ScrollTo` 仍需多帧，不能靠它收尾。
-- 系统默认应用：`NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`（macOS 12+）。系统会异步弹确认，完成回调不代表用户已同意；macOS 上不能靠改 URL scheme 冒充文件关联。
+- 系统默认应用：`NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`（macOS 12+）。系统可能异步请求确认。完成后用 `URLForApplicationToOpenContentType:` 回读实际关联。
+- Dock 重开：`App.OnActivate` 接收 AppKit 的 `applicationShouldHandleReopen:hasVisibleWindows:`。已有主窗口时调用 `Show()`，用 `NativeHandle()` 给主窗口保留原有 `collectionBehavior` 并追加 `NSWindowCollectionBehaviorMoveToActiveSpace`。
 - 滚动：`ui.Scroll/ScrollHorizontal(...).TrackScroll(&ui.ScrollState)`，`ScrollState.Y`、`MaxY` 可读可写；元素 `ScrollIntoView()` 在下一帧滚动一次，**每帧调用会锁死滚动**。
 - 输入：`ui.TextInput` 的 Enter 不会被 `Shortcut` 看到。要在输入框里处理 Enter，用 `OnTextKey(func(k ui.TextKey) bool)`（`k.Text()` 读当前文本）。同一帧里 `Shortcut(Shift,…)` 必须先于 `Shortcut(0,…)` 判断，否则无修饰键的分支吞掉带 Shift 的按键。
 - 测试：`ui.NewTester(viewFn, w, h)`，`Find(label)` 返回的是**元素 label**（`Text`/`Label`/`Tooltip`），重叠文本会命中最后一个；`Click` 按 label 中心点击，越界会报错。`view.Type()` 会把文本发给有焦点的输入。

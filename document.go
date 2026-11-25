@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -50,13 +51,30 @@ func newDocument(path string, data []byte) *document {
 	return d
 }
 
-var htmlLanguage = editor.LanguageFor("file.html")
+var (
+	htmlLanguage     = editor.LanguageFor("file.html")
+	markdownLanguage = editor.LanguageFor("file.md")
+)
 
 func documentLanguage(path string) *editor.Language {
-	if editor.LanguageFor(path) == htmlLanguage {
-		return htmlLanguage
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".md", ".markdown", ".mdx":
+		return markdownLanguage
 	}
-	return editor.LanguageFor("file.md")
+	if path == "" {
+		return markdownLanguage
+	}
+	return editor.LanguageFor(path)
+}
+
+func (d *document) isMarkdown() bool { return d.source.Buffer.Language() == markdownLanguage }
+
+func readTextFile(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err == nil && (!utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0) {
+		return nil, fmt.Errorf("%s is not a UTF-8 text file", filepath.Base(path))
+	}
+	return data, err
 }
 
 func newEditor(text string) editor.State {
@@ -85,7 +103,7 @@ func (d *document) recheck() error {
 	if d.path == "" {
 		return nil
 	}
-	data, err := os.ReadFile(d.path)
+	data, err := readTextFile(d.path)
 	if err != nil {
 		d.conflict = true
 		return err
@@ -119,7 +137,7 @@ func (d *document) save(path string, overwrite bool) error {
 		}
 	}
 	src := d.source.Buffer.String()
-	if d.path != "" && filepath.Dir(d.path) != filepath.Dir(path) {
+	if d.isMarkdown() && d.path != "" && filepath.Dir(d.path) != filepath.Dir(path) {
 		src = rebaseImages(src, d.path, path)
 	}
 	assetDir := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + ".assets"

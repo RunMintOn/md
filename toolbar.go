@@ -90,7 +90,7 @@ func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Padding(0, 16, 0, 0).Children(func() {
 			ui.Text(c, t.name()).FontSize(14).FontWeight(640).SingleLine().MinWidth(0).Tooltip(t.name())
 		})
-		if t.doc != nil {
+		if t.doc != nil && t.doc.isMarkdown() {
 			toolbarOption(c.Key("outline"), "Outline", "Outline", outlineIcon, true, a.outline).
 				Role(ui.RoleToggleButton).OnClick(a.toggleOutline)
 			ui.Row(c.Key("modes")).Role(ui.RoleRadioGroup).Label("Markdown view").
@@ -100,6 +100,8 @@ func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 						Role(ui.RoleRadio).OnClick(func() { t.setMode(i) })
 				}
 			})
+		}
+		if t.doc != nil {
 			toolbarOption(c.Key("wrap"), "Wrap lines", "Wrap source lines", wrapIcon, true, !a.markdownNoWrap).
 				Role(ui.RoleToggleButton).OnClick(a.toggleMarkdownWrap)
 		} else {

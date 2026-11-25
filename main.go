@@ -58,24 +58,23 @@ func (t *tab) dirty() bool {
 }
 
 type application struct {
-	win             *mygo.Window
-	settingsWindow  *mygo.Window
-	prefs           preferences
-	prefsPath       string
-	settingsPage    int
-	defaultApp      string
-	changingDefault bool
-	tabs            []*tab
-	active          *tab
-	revealTab       *tab
-	drawing         drawing
-	status          string
-	busy            bool
-	closing         bool
-	outline         bool
-	zoom            int
-	session         string
-	markdownNoWrap  bool
+	win            *mygo.Window
+	settingsWindow *mygo.Window
+	prefs          preferences
+	prefsPath      string
+	settingsPage   int
+	associations   associationSettings
+	tabs           []*tab
+	active         *tab
+	revealTab      *tab
+	drawing        drawing
+	status         string
+	busy           bool
+	closing        bool
+	outline        bool
+	zoom           int
+	session        string
+	markdownNoWrap bool
 }
 
 var startDogfood func(*application) bool
@@ -98,7 +97,7 @@ func main() {
 		})
 	})
 	mygo.App.OnActivate(func(visible bool) {
-		if !visible {
+		if app.win != nil || !visible {
 			app.window()
 		}
 	})
@@ -145,6 +144,7 @@ func (a *application) window() {
 		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 18, Y: 12},
 		StateKey: "editor", Content: ui.View(a.view),
 	})
+	setMoveToActiveSpace(a.win.NativeHandle())
 	a.win.OnFocus(func() {
 		if !a.busy {
 			a.recheck()
@@ -181,7 +181,9 @@ func (a *application) add(data []byte, path string) {
 	d := newDocument(path, data)
 	a.drawing.configure(d)
 	t := &tab{doc: d, width: 50}
-	d.source.OnInput = func(ev ui.InputEvent) bool { return pasteImage(d, &d.source, ev) }
+	d.source.OnInput = func(ev ui.InputEvent) bool {
+		return d.isMarkdown() && pasteImage(d, &d.source, ev)
+	}
 	t.setupReading()
 	a.tabs = append(a.tabs, t)
 	a.selectTab(t)
@@ -238,7 +240,7 @@ func (a *application) openFiles(paths []string) {
 			a.noteRecent(abs)
 			continue
 		}
-		data, err := os.ReadFile(abs)
+		data, err := readTextFile(abs)
 		if err != nil {
 			a.status = err.Error()
 			continue
@@ -308,7 +310,7 @@ func (a *application) view(c *ui.Context) {
 	c.SetTheme(&style.ui)
 	window := ui.Column(c).Fill()
 	if files := window.DroppedFiles(); len(files) > 0 {
-		a.openDropped(files)
+		a.openFiles(files)
 		t = a.active
 	}
 	window.Children(func() {
@@ -322,10 +324,11 @@ func (a *application) view(c *ui.Context) {
 				}
 				ui.Row(tc.Key("workspace")).Fill().Children(func() {
 					w, _ := c.Size()
-					if a.outline {
+					if a.outline && t.doc.isMarkdown() {
 						t.outlineView(tc, style, outlineWidth(w))
+						w -= a.outlineWidth(w)
 					}
-					a.documentView(tc, t, style, w-a.outlineWidth(w))
+					a.documentView(tc, t, style, w)
 				})
 			})
 		} else {
@@ -346,7 +349,7 @@ func (a *application) view(c *ui.Context) {
 }
 
 func (t *tab) setMode(mode int) {
-	if t.mode == mode {
+	if t.mode == mode || (mode != sourceMode && !t.doc.isMarkdown()) {
 		return
 	}
 	if mode == previewMode {
@@ -383,7 +386,7 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 	if a.prefs.NoLineNumbers {
 		d.source.LineNumbers = editor.LineNumbersOff
 	}
-	live := t.mode == mixedMode && d.source.Buffer.Language() != htmlLanguage
+	live := t.mode == mixedMode
 	if live {
 		d.source.Theme = &style.liveSource
 		d.source.Font.Family = "system-ui"
@@ -404,7 +407,10 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 		}
 		source := func() {
 			pane := ui.Column(c.Key("source-pane")).Fill().Padding(12, 8, 0, 6).Background(d.source.Theme.Background)
-			label := "Markdown source"
+			label := "Text editor"
+			if d.isMarkdown() {
+				label = "Markdown source"
+			}
 			if live {
 				pane.Padding(20, previewInset(width), 0)
 				label = "Live Markdown editor"

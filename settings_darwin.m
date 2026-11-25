@@ -2,27 +2,57 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <stdint.h>
 
-extern void mdDefaultChanged(uintptr_t callback, char *message);
+extern void mdDefaultChanged(uintptr_t callback, char *message, int cancelled);
 
-char *mdDefaultMarkdownApp(void) {
+char *mdDocumentTypes(const char *plist, size_t length) {
     @autoreleasepool {
-        UTType *type = [UTType typeWithFilenameExtension:@"md"];
-        NSURL *url = [NSWorkspace.sharedWorkspace URLForApplicationToOpenContentType:type];
-        NSString *name = [[NSFileManager.defaultManager displayNameAtPath:url.path] stringByDeletingPathExtension];
-        return name ? strdup(name.UTF8String) : NULL;
+        NSData *data = [NSData dataWithBytes:plist length:length];
+        NSDictionary *info = [NSPropertyListSerialization propertyListWithData:data
+            options:NSPropertyListImmutable format:NULL error:NULL];
+        NSArray *types = info[@"CFBundleDocumentTypes"];
+        if (!types) return NULL;
+        NSData *json = [NSJSONSerialization dataWithJSONObject:types options:0 error:NULL];
+        return json ? strndup(json.bytes, json.length) : NULL;
     }
 }
 
-void mdSetDefaultMarkdownApp(uintptr_t callback) {
+char *mdDefaultApp(const char *identifier, int *isMD) {
     @autoreleasepool {
-        UTType *type = [UTType typeWithFilenameExtension:@"md"];
-        [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:NSBundle.mainBundle.bundleURL
+        UTType *type = [UTType typeWithIdentifier:[NSString stringWithUTF8String:identifier]];
+        if (!type) return NULL;
+        NSURL *url = [NSWorkspace.sharedWorkspace URLForApplicationToOpenContentType:type];
+        if (!url) return NULL;
+        *isMD = [url.URLByResolvingSymlinksInPath.path isEqualToString:NSBundle.mainBundle.bundleURL.URLByResolvingSymlinksInPath.path];
+        NSString *name = [NSFileManager.defaultManager displayNameAtPath:url.path];
+        if ([name.pathExtension.lowercaseString isEqualToString:@"app"]) name = name.stringByDeletingPathExtension;
+        return strdup(name.UTF8String);
+    }
+}
+
+void mdSetDefaultApp(const char *identifier, uintptr_t callback) {
+    @autoreleasepool {
+        NSBundle *bundle = NSBundle.mainBundle;
+        UTType *type = [UTType typeWithIdentifier:[NSString stringWithUTF8String:identifier]];
+        if (!type || !bundle.bundleIdentifier) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                mdDefaultChanged(callback, "The file type or app is not registered with macOS.", 0);
+            });
+            return;
+        }
+        [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:bundle.bundleURL
             toOpenContentType:type completionHandler:^(NSError *error) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    mdDefaultChanged(callback, (char *)error.localizedDescription.UTF8String);
+                    BOOL cancelled = ([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError)
+                        || ([error.domain isEqualToString:NSOSStatusErrorDomain] && error.code == -128);
+                    mdDefaultChanged(callback, (char *)error.localizedDescription.UTF8String, cancelled);
                 });
             }];
     }
+}
+
+void mdSetMoveToActiveSpace(uintptr_t window) {
+    NSWindow *win = (NSWindow *)window;
+    win.collectionBehavior |= NSWindowCollectionBehaviorMoveToActiveSpace;
 }
 
 void mdSetAppearance(int appearance) {

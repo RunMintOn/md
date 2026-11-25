@@ -68,16 +68,13 @@ func (a *application) showSettings() {
 		a.settingsWindow.Focus()
 		return
 	}
-	a.defaultApp = defaultMarkdownApp()
+	a.refreshAssociations()
 	a.settingsWindow = mygo.NewWindow(mygo.WindowOptions{
 		Title: "Settings", Width: 510, Height: 360, MinWidth: 510, MinHeight: 360,
 		Content: ui.View(a.settingsView),
 	})
 	a.settingsWindow.OnClosed(func() { a.settingsWindow = nil })
-	a.settingsWindow.OnFocus(func() {
-		a.defaultApp = defaultMarkdownApp()
-		a.settingsWindow.Invalidate()
-	})
+	a.settingsWindow.OnFocus(a.refreshAssociations)
 	a.settingsWindow.Focus()
 }
 
@@ -87,13 +84,18 @@ func (a *application) settingsView(c *ui.Context) {
 	p := &a.prefs
 	ui.Column(c).Fill().Background(style.ui.Background).Children(func() {
 		ui.Row(c).FillWidth().Justify(ui.Center).Padding(14).Background(style.chrome).Children(func() {
-			ui.Segmented(c, &a.settingsPage, "General", "Editor").Label("Settings page")
+			ui.Segmented(c, &a.settingsPage, "General", "Editor", "Default Apps").Label("Settings page")
 		})
 		ui.Box(c).FillWidth().Height(1).Background(style.ui.Border)
+		if a.settingsPage == 2 {
+			a.associations.view(c.Key(a.settingsPage), a.applyAssociations)
+			return
+		}
 		ui.Column(c.Key(a.settingsPage)).FillWidth().Gap(14).Padding(22, 28).Children(func() {
-			if a.settingsPage == 0 {
+			switch a.settingsPage {
+			case 0:
 				a.generalSettings(c, p)
-			} else {
+			case 1:
 				a.editorSettings(c, p)
 			}
 		})
@@ -120,26 +122,6 @@ func (a *application) generalSettings(c *ui.Context, p *preferences) {
 			p.SkipRestore = !restore
 			a.preferencesChanged()
 		}
-	})
-	settingsRow(c, "Markdown", func() {
-		ui.Column(c).AlignItems(ui.Start).Gap(6).Children(func() {
-			if a.defaultApp != "" {
-				ui.Text(c, "Default app: "+a.defaultApp).FontSize(12).TextColor(c.Theme().TextMuted)
-			}
-			ui.Button(c, "Make md the Default").Disabled(a.changingDefault).OnClick(func() {
-				a.changingDefault = true
-				setDefaultMarkdownApp(func(err string) {
-					a.changingDefault = false
-					a.defaultApp = defaultMarkdownApp()
-					if a.settingsWindow != nil {
-						a.settingsWindow.Invalidate()
-						if err != "" {
-							reportAssociationError(a.settingsWindow, err)
-						}
-					}
-				})
-			})
-		})
 	})
 }
 
@@ -190,13 +172,4 @@ func (a *application) editorSettings(c *ui.Context, p *preferences) {
 			}
 		})
 	})
-}
-
-func reportAssociationError(win *mygo.Window, message string) {
-	go func() {
-		_, _ = mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: win, Type: mygo.MessageWarning, Title: "Could not change the default app",
-			Message: message, Buttons: []string{"OK"},
-		})
-	}()
 }

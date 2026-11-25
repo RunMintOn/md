@@ -76,10 +76,11 @@
 
 ## 设置窗口（`settings.go` / `settings_darwin.*`）
 
-- 独立窗口 510×360，顶部 `ui.Segmented` 两页（General / Editor），行布局用 `settingsRow`（112 宽标签 +控件）。
+- 独立窗口 510×360，顶部 `ui.Segmented` 三页（General / Editor / Default Apps），行布局用 `settingsRow`（112 宽标签 +控件）。
 - 值写 `PathUserData/settings.json`，改动后调 `preferencesChanged()`：落盘 + 刷新主窗口与设置窗口。启动先 `loadPreferences()` 再决定是否 `restoreSession()`。
-- General：Appearance（System/Light/Dark，走 `NSApp.appearance`）、Restore open documents、Markdown 默认应用（`NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`，macOS 12+，系统会弹确认）。
+- General：Appearance（System/Light/Dark，走 `NSApp.appearance`）、Restore open documents。
 - Editor：字体（`System Monospace`/Menlo/Monaco/Courier New）、字号 9–36、行高 Tight/Normal/Loose、换行、行号、当前行高亮。
+- Default Apps：`Info.plist` 每项文档声明对应一行，共用内容类型的后缀合在一行。只对勾选的类型串行调用 `NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`，结束后回读每行的默认应用。只关联显式声明的内容类型，避免 `.ts` 后缀匹配到 MPEG 视频类型。
 - **应用菜单需自定义 `RoleAppMenu` 子菜单**才能插入 `Settings…`（`⌘,`）；直接写 `{Role: mygo.RoleAppMenu}` 无法扩展。
 - 窗口外观不随 `c.Theme().Dark` 自动变：统一由 `a.style(c)` 按 `prefs.Appearance` 决定，因为自定义 `NSApp.appearance` 后 MyGo 不再回写主题。
 

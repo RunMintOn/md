@@ -18,6 +18,32 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+func TestOpenAndSavePythonAsSource(t *testing.T) {
+	dir := t.TempDir()
+	src := "path = '![example](relative.png)'\r\n"
+	original := filepath.Join(dir, "example.py")
+	if err := os.WriteFile(original, []byte(src), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := &application{drawing: newDrawing()}
+	a.openFiles([]string{original})
+	tab := a.active
+	if tab == nil || tab.doc.source.Buffer.Language() != editor.LanguageFor("example.py") {
+		t.Fatal("opening a Python file did not select its source language")
+	}
+	tab.setMode(previewMode)
+	if tab.mode != sourceMode {
+		t.Fatal("Python source opened in Markdown preview")
+	}
+	dst := filepath.Join(t.TempDir(), "copy.py")
+	if err := tab.doc.save(dst, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != src {
+		t.Fatalf("saved Python source = %q, %v", got, err)
+	}
+}
+
 func TestHTMLSourceHighlightsAttributesSeparately(t *testing.T) {
 	const line = `<html lang="zh-CN"><head>`
 	d := newDocument("example.html", []byte(line))

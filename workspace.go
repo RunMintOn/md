@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -49,7 +48,7 @@ func (a *application) cycleTab(step int) {
 
 func (a *application) togglePreview() {
 	t := a.active
-	if t == nil || t.doc == nil {
+	if t == nil || t.doc == nil || !t.doc.isMarkdown() {
 		return
 	}
 	if t.mode == previewMode {
@@ -103,21 +102,6 @@ func (a *application) noteRecent(path string) {
 			log.Print(err)
 		}
 	}
-}
-
-func (a *application) openDropped(paths []string) {
-	var docs []string
-	for _, path := range paths {
-		switch strings.ToLower(filepath.Ext(path)) {
-		case ".md", ".markdown", ".mdx":
-			docs = append(docs, path)
-		}
-	}
-	if len(docs) == 0 {
-		a.status = "Drop a Markdown file to open it."
-		return
-	}
-	a.openFiles(docs)
 }
 
 type workspaceSession struct {
@@ -185,13 +169,15 @@ func (a *application) restoreSession() {
 		a.markdownNoWrap = s.MarkdownNoWrap
 	}
 	for _, tab := range s.Tabs {
-		content, err := os.ReadFile(tab.Path)
+		content, err := readTextFile(tab.Path)
 		if err != nil {
 			continue
 		}
 		a.add(content, tab.Path)
 		t := a.active
-		t.mode, t.lastEdit, t.width = tab.Mode, tab.LastEdit, tab.Width
+		if t.doc.isMarkdown() {
+			t.mode, t.lastEdit, t.width = tab.Mode, tab.LastEdit, tab.Width
+		}
 		t.restoreY = &tab.SourceY
 		t.scroll.Y = tab.PreviewY
 		t.doc.source.SetSelections(tab.Selection)
