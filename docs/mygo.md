@@ -2,11 +2,11 @@
 
 本项目用固定版本的 MyGo（`go.mod`）做原生 UI，不套 WebView。本文件记录凡是改 UI 代码都用得上的结论。`AGENTS.md` 的构建机制一节是入口，这里给细节。
 
-2026-11-25 查询到的最新 MyGo 是 `v0.10.0`，本次内存优化使用 `v0.7.4` 构建和验证。升级时按下文核对源码补丁。
+2026-11-25 核对 GitHub Releases 和 Go 模块代理，仓库固定到稳定版 `v0.10.0`。升级时按下文核对源码补丁。
 
 ## 补丁机制（`scripts/prepare-mygo.py`）
 
-`make test` / `make app` 先跑该脚本，把模块复制到 `.build/mygo`，应用补丁后再生成 `.build/editor.mod`、`editor.sum`（含 `-replace`）。所有编译都带 `-modfile=.build/editor.mod`。
+`make test` / `make app` 先跑该脚本，重建 `.build/mygo` 模块副本，应用补丁后再生成 `.build/editor.mod`、`editor.sum`（含 `-replace`）。所有编译都带 `-modfile=.build/editor.mod`。
 
 已打的补丁：
 
@@ -14,24 +14,30 @@
 | --- | --- | --- |
 | `ui/editor/diffview.go` | `readOnly: old \|\| !d.Editable` → `readOnly: !d.Editable` | 让 Diff 左侧可编辑 |
 | `ui/editor/diffmodel.go`、`diffside.go`、`difflayout.go`、`view.go` | 按绘制的行计算词级差异，批量测量换行高度 | 加快粘贴大量文本后的更新 |
-| `ui/editor/lexers.go` | Markdown lexer 把 `#`、行内代码反引号、链接 `[]()` 切成独立 token | 让标点能单独着色，接近 MarkEdit |
-| `ui/editor/view.go` | `SetSyntaxMasks` 在布局时替换指定的单行字节范围 | Mixed 的命中、选区和撤销沿用源码偏移 |
+| `ui/editor/lexers.go`、`syntax_test.go` | Markdown lexer 把 `#`、行内代码反引号、链接 `[]()` 切成独立 token；测试期望同步改成切分后的结果 | 让标点能单独着色（接近 MarkEdit）；不改测试则 `TestTokenizers` 变红 |
 | `ui/markdown/view.go` | `Options.ObserveBlock`、`Options.DecorateSpans` 两个回调 + 调用点 | 阅读模式跳转定位、搜索高亮 |
 | `ui/markdown/code.go` | 代码块按 chunk 应用 `DecorateSpans` | 高亮能落进代码块 |
 | `ui/markdown/image.go`、`spans.go`、`view.go`、`table.go`、`copy.go` | 段落内的图片复用行内对象和异步图片缓存 | 在同一段落中显示文字和图片 |
 
-脚本用 `str.replace`，**匹配串必须和上游源码逐字节一致**。左侧 Diff 编辑和 `scripts/mygo_views.py` 中的补丁都有匹配校验。升级 MyGo 后还需检查其余补丁，并运行构建和测试。
+所有补丁都经 `replace()` 校验匹配次数，**匹配串必须和上游源码逐字节一致**，命中数不为 1 会直接报错退出。
+
+## 升级 MyGo
+
+1. `go get github.com/egoist/mygo@vX.Y.Z && go mod tidy`。
+2. `python3 -B scripts/prepare-mygo.py`：报错即指出失效的补丁文件和首行匹配串，按上游新代码重写该段。
+3. `make test`，再跑 `docs/mygo.md`「专项验证」里的 MyGo 自带测试。上游 `TestTokenizers` 的 Markdown 用例依赖我们的 lexer 补丁，脚本会一起改写它。
+4. `make dogfood` 看真实窗口，然后按 `docs/dogfood.md`「安装」换包。
+
+**坑：`.build/mygo` 是模块副本，目录只读。** `shutil.copytree(dirs_exist_ok=True)` 往已存在的只读目录写新文件会 `PermissionError: Errno 13`。脚本现在先递归 `chmod u+w` 再 `rmtree` 重建，所以换版本不必手动清理，也不会残留上游已删的文件。
 
 补丁的适用条件：
 
 - Diff 补丁把 `hunkWords` 换成 `{offset, rows}`，行内差异在 `wordsAt` 按绘制的行惰性计算并缓存。`alignBySimilarity` 只在行长不相等且 `short <= 4096/(long-short+1)` 时调用，与原判断等价。`difflayout.go` 里 `pairing()` 的调用只取 `offset`。
-- `wrapLinesNow` 依赖 `view.heights.wraps.known` 与 `text.EachLine`。纯文本按行批量测量换行，避开 shaping 缓存；有样式时仍走 `v.line`。
+- `wrapLinesNow` 依赖 `view.heights.wraps.known` 与 `text.EachLine`。纯文本批量测量换行，带样式、替换、行内提示或制表符的行走上游 `wrapLineNow`。`canBreak` 和 `isWordRune` 对 ASCII 使用等价的快速判断，保留上游 Unicode 换行规则。
 - 行内图片复用 `copy.go` 里原本给行内公式用的对象机制。`Options.InlineImageWidth` 由 `main.go` 按分栏宽度传入，0 表示窗口宽度。窄列（引用、列表、表格单元格）在 `inlineImageWidth` 里收缩。段落缓存键里包含宽度和等待图片的加载状态，图片加载完成后自动重建。
 - `DecorateSpans` 用于查找高亮，`reading.go::highlightMatch` 跳过 `ObjectWidth != 0` 的 span，避免把行内对象切断。
 
-`SetSyntaxMasks` 补丁（`scripts/mygo-syntax-masks.go.txt`）把新文件内容追加到 `ui/editor/view.go` 末尾（同包），并在 `display()`、`toDisp()`、`fromDisp()`、`measureWraps()` 里加 `segMask` 分支。**这是最脆的一处**：它假定 `display()` 的 `for i, r := range s` 循环与 `emitInlays(i)` 调用点原样存在。升级后验证三件事：非选区行仍显示原文、在 mask 中间点鼠标不丢光标、带 mask 的行仍能折行。
-
-**坑：不要用 `shutil.copyfile` 往 `.build/mygo` 写新文件。** 拷贝出的模块可能只读，会以 `PermissionError` 中断构建；追加到已存在文件里没这个问题。
+Mixed 用上游 `State.SetReplacements` 收起选区外的标记，取代原 `SetSyntaxMasks` 补丁。替换随文本编辑移动，应用会在选区或文档改变时重新计算显示范围。
 
 不要在 `.build/mygo` 手改：每次 `make` 都会被脚本覆盖。也不要改 GOMODCACHE，`go test -overlay` 无法覆盖那里（Go 直接拒绝），复制 + modfile 是唯一可行方案。
 
@@ -40,12 +46,12 @@
 `make test` 覆盖分栏中的行内图片和大纲交互。可用以下命令验证 MyGo 的 Diff 和 Markdown，并复测粘贴开销。
 
 ```sh
-go test -modfile=.build/editor.mod github.com/egoist/mygo/ui/editor -run Diff
+go test -modfile=.build/editor.mod github.com/egoist/mygo/ui/editor
 go test -modfile=.build/editor.mod github.com/egoist/mygo/ui/markdown
 go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 ```
 
-本轮离屏测试中，另一侧已有两万行时粘贴两万行，由约 124 ms 降至约 30 ms。真实窗口粘贴尚未计时。完整 MyGo 编辑器测试的 `TestTokenizers` 在旧 Markdown lexer 补丁下会因 `# Title` 产生零长度 token 而失败，已在修改前的提交中复现。
+离屏测试中，升级后粘贴两万行约 53–54 ms（另一侧为空）或 32 ms（另一侧已有两万行）。升级前同机约 31–41 ms 或 29 ms。真实窗口粘贴尚未计时。
 
 ## 常用 API 事实
 
@@ -57,7 +63,7 @@ go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 - 自绘控件：`ui.ButtonBase`、`ui.CheckboxBase`、`ui.SwitchBase`、`ui.RadioBase`、`ui.TabsBase` 等「Base」不带外观，自带焦点、键盘、无障碍语义。`Selected(bool)` 会强制涂 accent 底色，想要「弱高亮」就用 `Checked(bool)` + 自设背景。
 - 主题：`c.SetTheme(&theme)` 改整窗（在 `ui.View` 函数开头调用）；`ui.Themed` 只对子树生效。`editor.DefaultTheme(*ui.Theme)`、`markdown.DefaultTheme(*ui.Theme)` 从窗口主题派生，改 `ui.Theme` 的 Surface/Border/Accent 会连带影响控件。
 - 编辑器：`editor.State` 的 `Theme`、`Font`、`SoftWrap`、`Placeholder`、`OnInput`、`FitContent`、`ScrollY/SetScrollY`、`LineTop`、`ScrollTo`、`Selection/SetSelections`、`Select`、`Insert`、`CursorPos`、`Run(Command)`。`Command` 含 `Find`、`FindNext`、`FindPrevious`、`FindReplace`。
-- Inlay：`State.SetInlays([]Inlay)` 在行内插入不属于文本的字符串，鼠标映射会自动忽略它。它只适合只读展示，**不适用** Mixed 的语法折叠（折叠后仍要正常编辑与移动光标），所以另做了 `SetSyntaxMasks`。
+- 行内显示：`State.SetInlays([]Inlay)` 插入显示提示。`State.SetReplacements([]Replacement)` 用 `Text` 替换源码范围的显示内容，源码偏移、复制和撤销仍基于原内容。
 - 截图：`Window.CapturePage()` 返回 PNG，对 `Content` 窗口会重画一帧再取。**离屏或被遮挡的窗口不会自行推帧**，需要推进布局时就把 `CapturePage` 当作「再画一帧」用；`ScrollState.ScrollTo` 仍需多帧，不能靠它收尾。
 - 系统默认应用：`NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`（macOS 12+）。系统会异步弹确认，完成回调不代表用户已同意；macOS 上不能靠改 URL scheme 冒充文件关联。
 - 滚动：`ui.Scroll/ScrollHorizontal(...).TrackScroll(&ui.ScrollState)`，`ScrollState.Y`、`MaxY` 可读可写；元素 `ScrollIntoView()` 在下一帧滚动一次，**每帧调用会锁死滚动**。
@@ -67,6 +73,9 @@ go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 
 ## 已踩过的坑
 
+- **`view.styled` 在 v0.10.0 恒为真**：它由主题 token 的 Bold/Italic 得出。判断某行是否真的要 shaping／带样式，用 `v.hl != nil && v.styled`；只看 `v.styled` 会让纯文本批量换行测量全部退回逐行 shaping。
+- **`ui.Tester` 自己判连击**：`Click` 与 `ClickAt` 走同一个 click counter，短时间同一位置连点会变成双击（选中一个词）甚至三击（选中整段）。先 `view.Click("Mixed")` 再在同一按钮位置 `ClickAt` 断言光标会失败。测试里直接调应用的 `setMode(...)` 切视图，`NewTester` 之后再打点。
+- **`SetReplacements` 的折叠范围里点击**：`fromDisp` 把范围中间的显示位置映射回源码起点，所以点折叠后的列表文字，光标落在该范围开头；行内靠后的位置按显示列近似，可能与源码列有偏差。断言用上界（`Col <= len(前缀)`）而不是精确值。
 - **`ui.SVG` 不画 SVG `<text>` 与 marker**：Pele 输出必须先光栅化（见 `AGENTS.md` 渲染一节）。
 - **AppKit 不支持 CSS 变量与样式表**：`renderer/pele.js` 必须内联展开 `var(--pele-*)`，否则全黑或透明。
 - **`.Menu(...)` 的视觉**：在按钮上开菜单会画成带下拉箭头的筛选器样式，连续摆放时底色会粘连。密集工具栏不要用菜单按钮，改成直接动作。

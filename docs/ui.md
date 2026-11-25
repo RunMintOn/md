@@ -52,7 +52,7 @@
 ## Mixed：连续编辑与语法收起（`mixed.go`）
 
 - Mixed 与 Source 共用同一个 `d.source`，没有块编辑器、没有 `Done`。键入、选择、撤销、保存全在源码 offset 上。
-- `mixedSyntax` 按 `Buffer.Version()` 缓存 parser 结果；选区首尾行变化时才重筛 mask。应用排版参数前调 `applyMixedSyntax()`，非 Mixed 或 HTML 文件调 `SetSyntaxMasks(nil)`。
+- `mixedSyntax` 按 `Buffer.Version()` 缓存 parser 结果；选区首尾行变化时才重筛替换范围。应用排版参数前调 `applyMixedSyntax()`，非 Mixed 或 HTML 文件调 `SetReplacements(nil)`。
 - **只收起选区之外的行**，光标所在行原样显示源码：编辑时随时能看到自己写的 Markdown。
 - 当前收起范围：ATX 标题的 `#` 前缀与闭尾、`*`/`_` 强调与粗体、删除线、链接文字外的括号与地址、行内代码反引号、无序列表 `-`→`•`。引用、表格、围栏代码块、HTML 保持源码。
 - 渲染态用 `style.liveSource`（纸面背景 + 正文色 + 系统字体 + 关行号），标题与粗体只改字重，不用 Markdown token 颜色。

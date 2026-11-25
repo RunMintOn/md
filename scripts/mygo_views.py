@@ -1,6 +1,6 @@
-def replace(path, old, new):
+def replace(path, old, new, *, count=1):
     source = path.read_text()
-    if source.count(old) != 1:
+    if source.count(old) != count:
         raise SystemExit(f"MyGo's {path.name} changed near {old.splitlines()[0]!r}.")
     path.write_text(source.replace(old, new))
 
@@ -10,12 +10,13 @@ def patch_diff(editor):
     # rows need their two lines tokenized and compared.
     model = editor / "diffmodel.go"
     source = model.read_text()
-    start = source.index("type hunkWords struct {")
+    start = source.index("// hunkWords is the inline diff")
     end = source.index("// alignBySimilarity", start)
     replace(model, source[start:end], """type wordPair struct {
 	old, new []diffRange
 }
 
+// hunkWords holds the alignment and the inline diffs of rows drawn so far.
 type hunkWords struct {
 	offset int
 	rows   map[int]wordPair // by paired old line
@@ -89,10 +90,9 @@ func (d *diffModel) wordsAt(i, line int, old bool, mode DiffInline) []diffRange 
 			ov.colorsOf(l, &cc)""")
     replace(side, "range words.oldWords[pl.line]", "range words")
 
-    # Alignment needs row counts. Batch the plain-text measurement so
-    # a large paste does not shape and cache every line in the hunk.
     layout = editor / "difflayout.go"
     replace(layout, "d.model.wordsOf(hi, d.Inline)", "d.model.pairing(hi, d.Inline)")
+    replace(layout, '\t"sort"\n', '\t"sort"\n\t"strings"\n')
     replace(layout, """			for i := h.A0; i < h.A1; i++ {
 				viewA.wrapLineNow(i)
 			}
@@ -100,49 +100,44 @@ func (d *diffModel) wordsAt(i, line int, old bool, mode DiffInline) []diffRange 
 				viewB.wrapLineNow(i)
 			}""", """			viewA.wrapLinesNow(h.A0, h.A1)
 			viewB.wrapLinesNow(h.B0, h.B1)""")
-    replace(layout, """// wrapLineNow measures the wraps of a line, if not yet.
-func (v *view) wrapLineNow(i int) {
-	w := &v.heights.wraps
-	if !w.on || i < 0 || i >= len(w.extra) || w.extra[i] != wrapUnknown {
-		return
-	}
-	v.line(i)
-}""", """// wrapLinesNow measures the wraps needed to align changed lines.
+    replace(layout, "// wrapLineNow measures", """// wrapLinesNow measures plain lines in one rope traversal, without
+// slicing each line from the rope or allocating a display layout for it.
 func (v *view) wrapLinesNow(from, to int) {
 	w := &v.heights.wraps
 	if !w.on || w.known == len(w.extra) {
 		return
 	}
-	v.text.EachLine(from, to, func(i, at int, s string) bool {
+	if (v.hl != nil && v.styled) || len(v.inlays) > 0 || len(v.repls) > 0 {
+		for i := from; i < to; i++ {
+			v.wrapLineNow(i)
+		}
+		return
+	}
+	v.text.EachLine(from, to, func(i, _ int, s string) bool {
 		if w.extra[i] == wrapUnknown {
-			if v.hl != nil && v.styled {
-				v.line(i)
+			if l, ok := v.lines.m[i]; ok {
+				w.set(i, len(l.rows))
+			} else if strings.IndexByte(s, '\\t') >= 0 {
+				v.wrapLineNow(i)
 			} else {
-				v.measureWrap(i, at, s)
+				w.set(i, len(v.wrapBreaks(s, nil, false))+1)
 			}
 		}
 		return true
 	})
-}""")
-    view = editor / "view.go"
-    replace(view, """		disp := s
-		if strings.IndexByte(s, '\\t') >= 0 || len(v.inlaysIn(at, at+len(s))) > 0 || len(v.syntaxMasksIn(at, at+len(s))) > 0 {
-			l := &lineLayout{n: i, start: at, text: s}
-			v.display(l)
-			disp = l.disp
-		}
-		w.set(i, len(v.wrapBreaks(disp, nil))+1)""", "		v.measureWrap(i, at, s)")
-    replace(view, "// measureWraps measures the wraps", """func (v *view) measureWrap(i, at int, s string) {
-	disp := s
-	if strings.IndexByte(s, '\\t') >= 0 || len(v.inlaysIn(at, at+len(s))) > 0 || len(v.syntaxMasksIn(at, at+len(s))) > 0 {
-		l := &lineLayout{n: i, start: at, text: s}
-		v.display(l)
-		disp = l.disp
-	}
-	v.heights.wraps.set(i, len(v.wrapBreaks(disp, nil))+1)
 }
 
-// measureWraps measures the wraps""")
+// wrapLineNow measures""")
+    # Wrapping scans every pair of runes, including in large Diff pastes.
+    view = editor / "view.go"
+    replace(view, "if closing(r) || opening(prev) {", "if (r >= utf8.RuneSelf || prev >= utf8.RuneSelf) && (closing(r) || opening(prev)) {")
+    replace(view, "func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }",
+            """func isWordRune(r rune) bool {
+	if r < utf8.RuneSelf {
+		return r == '_' || '0' <= r && r <= '9' || 'a' <= r|32 && r|32 <= 'z'
+	}
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
+}""")
 
 
 def patch_inline_images(markdown):
@@ -202,11 +197,13 @@ func (st *viewState) inlineImage(c *ui.Context, url string, width float32) (Inli
     replace(spans, "	objects []mathObject", "	objects []inlineObject\n	waitingImages []*imageEntry")
     replace(spans, """// mathObject is math within a paragraph that Options.InlineMath made an
 // object of: its rune, the source of the math, delimiters included, and
-// how it draws.
+// how it draws. A link's icon (Options.LinkIcon) is one with no source.
 type mathObject struct {""", """// inlineObject maps a drawn object to its rune and range in the source.
+// A link's icon has no source.
 type inlineObject struct {""")
     replace(spans, """	// objects are its math drawn by the app, in order: a slice of each
-	// build's own, which the view's drawing keeps.""", """	// objects are the images and math drawn in the text, in rune order.""")
+	// build's own, which the view's drawing keeps.""", """	// objects holds images, math and link icons in rune order.""")
+    replace(spans, "mathObject{rune: p.runes, src: n.Start, end: n.Start", "inlineObject{rune: p.runes, src: n.Start, end: n.Start")
     replace(spans, "	math func(tex string, size float32) (InlineObject, bool)", """	math func(tex string, size float32) (InlineObject, bool)
 	image func(url string) (InlineObject, *imageEntry)""")
     replace(spans, """			// Images within text show their description; a paragraph of
@@ -240,7 +237,7 @@ func (sb *spanBuilder) addObject(n *parser.Inline, o InlineObject, size float32,
 	InlineImageWidth float32""")
     replace(view, "	p          para\n}", "	p          para\n	imageWidth float32\n}")
     replace(view, "func (st *viewState) para(i int, base spanStyle) *para {", """func (st *viewState) para(c *ui.Context, i int, base spanStyle) *para {""")
-    replace(view, """	if pc.ok && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && !pc.p.fading && !fading && !b.Healed() {""", """	width := st.o.InlineImageWidth
+    replace(view, """	if pc.ok && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && !pc.p.fading && !fading && !b.Healed() && st.sameResolved(i, &pc.p) {""", """	width := st.o.InlineImageWidth
 	if width <= 0 {
 		width, _ = c.Size()
 	}
@@ -248,10 +245,8 @@ func (sb *spanBuilder) addObject(n *parser.Inline, o InlineObject, size float32,
 		_, done := e.result()
 		return done
 	})
-	if pc.ok && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && pc.imageWidth == width && !loaded && !pc.p.fading && !fading && !b.Healed() {""")
-    replace(view, """	sb.math = st.o.InlineMath
-	sb.build(&pc.p, base)""", """	sb.math = st.o.InlineMath
-	pc.imageWidth = width
+	if pc.ok && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && pc.imageWidth == width && !loaded && !pc.p.fading && !fading && !b.Healed() && st.sameResolved(i, &pc.p) {""")
+    replace(view, "\tsb.build(&pc.p, base)", """	pc.imageWidth = width
 	sb.image = func(url string) (InlineObject, *imageEntry) {
 		return st.inlineImage(c, url, st.inlineImageWidth(b, width))
 	}
@@ -261,5 +256,5 @@ func (sb *spanBuilder) addObject(n *parser.Inline, o InlineObject, size float32,
     replace(view, "func(o mathObject, at int)", "func(o inlineObject, at int)")
     replace(markdown / "table.go", "p := st.para(cell, s)", "p := st.para(c, cell, s)")
     copy = markdown / "copy.go"
-    replace(copy, """// math drawn as objects, as $x_i$, in place of their characters.""", """// objects drawn inline, in place of their replacement characters.""")
-    replace(copy, "func(o mathObject, r int)", "func(o inlineObject, r int)")
+    replace(copy, "// math drawn as objects, as $x_i$, in place of their characters, and", "// inline images and math in place of their replacement characters, and")
+    replace(copy, "func(o mathObject, r int)", "func(o inlineObject, r int)", count=2)

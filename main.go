@@ -389,8 +389,9 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 		d.source.Font.Family = "system-ui"
 		d.source.LineNumbers = editor.LineNumbersOff
 		t.applyMixedSyntax()
-	} else {
-		d.source.SetSyntaxMasks(nil)
+	} else if t.syntax.doc != nil && t.syntax.first >= 0 {
+		d.source.SetReplacements(nil)
+		t.syntax.first = -1
 	}
 	d.opts.Theme = style.readingTheme(a.zoom, width)
 	ui.Column(c.Key("document")).Fill().MinWidth(0).Children(func() {

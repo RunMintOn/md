@@ -14,7 +14,7 @@ type mixedSyntax struct {
 	doc          *parser.Document
 	version      uint64
 	first, last  int
-	masks, shown []editor.SyntaxMask
+	masks, shown []editor.Replacement
 }
 
 func (t *tab) applyMixedSyntax() {
@@ -40,14 +40,14 @@ func (t *tab) applyMixedSyntax() {
 				m.shown = append(m.shown, mask)
 			}
 		}
+		e.SetReplacements(m.shown)
 	}
-	e.SetSyntaxMasks(m.shown)
 }
 
-func syntaxMasks(doc *parser.Document, src string, masks []editor.SyntaxMask) []editor.SyntaxMask {
+func syntaxMasks(doc *parser.Document, src string, masks []editor.Replacement) []editor.Replacement {
 	add := func(start, end int, display string) {
 		if start >= 0 && start < end && end <= len(src) && !strings.ContainsRune(src[start:end], '\n') {
-			masks = append(masks, editor.SyntaxMask{Start: start, End: end, Display: display})
+			masks = append(masks, editor.Replacement{Start: start, End: end, Text: display})
 		}
 	}
 	for i := 1; i < doc.Len(); i++ {
@@ -84,7 +84,7 @@ func syntaxMasks(doc *parser.Document, src string, masks []editor.SyntaxMask) []
 			}
 		}
 	}
-	slices.SortFunc(masks, func(a, b editor.SyntaxMask) int {
+	slices.SortFunc(masks, func(a, b editor.Replacement) int {
 		if a.Start == b.Start {
 			return b.End - a.End
 		}

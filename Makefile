@@ -14,7 +14,7 @@ node_modules/.package-lock.json: package-lock.json
 	mkdir -p .build
 	touch $@
 
-.build/editor.mod: scripts/prepare-mygo.py scripts/mygo_views.py scripts/mygo-syntax-masks.go.txt go.mod go.sum
+.build/editor.mod: scripts/prepare-mygo.py scripts/mygo_views.py go.mod go.sum
 	python3 -B scripts/prepare-mygo.py
 
 test: .build/renderers .build/editor.mod

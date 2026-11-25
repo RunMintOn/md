@@ -41,7 +41,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 混合编辑（`mixed.go`）
 
-- Mixed 复用源码的 `editor.State`，用 MyGo `SetSyntaxMasks` 在布局期折叠标记，不改源码。规则与限制见 `docs/ui.md` 的 Mixed 一节。
+- Mixed 复用源码的 `editor.State`，用 MyGo `SetReplacements` 在布局期折叠标记。规则与限制见 `docs/ui.md` 的 Mixed 一节。
 - 预览排版参数、进入/离开预览的滚动与选区恢复在 `docs/ui.md`。空状态一律留白，不要加复述状态的提示文案。
 - 设置窗口、外观与偏好持久化在 `settings.go`，值写 `PathUserData/settings.json`。
 
@@ -63,7 +63,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 未验证（不要当成已通过）
 
-`make dogfood` 已在真实窗口跑通打开、编辑、Mixed、预览往返与保存。安装版能启动并显示原生窗口。Diff 粘贴性能只在离屏基准里测过（`BenchmarkDiffPaste`），真实窗口未计时。
+`make dogfood` 已在真实窗口跑通打开、编辑、Mixed、预览往返与保存（MyGo `v0.10.0`）。安装版能启动并显示原生窗口。Diff 粘贴性能只在离屏基准里测过（`BenchmarkDiffPaste`，两万行约 53–54 ms；另一侧已有两万行约 32 ms），真实窗口未计时。
 
 - 启动台图标已在本机安装版验证并刷新缓存；与其他 Dock 邻居的并排观感仍需人眼判断，见 `docs/dogfood.md`「安装版验证」。
 - 系统默认应用的切换（`NSWorkspace` 会弹系统确认，未实测）。

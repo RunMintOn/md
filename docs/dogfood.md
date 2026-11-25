@@ -47,7 +47,11 @@ ditto dist/md.app "$scratch/md.app"
 
 理由：直接 `ditto` 覆盖正在运行的 bundle 会与 LaunchServices 打架；原子交换能让 Finder 与 Dock 看到完整的新包，旧包留在 `.build` 便于回退。
 
-先正常退出 `md`，有草稿就按退出提示保存。已命名的标签会记录到 `~/Library/Application Support/Markdown Editor/workspace.json`，开启恢复设置时下次启动会重新打开。安装前可以把该文件与旧包一起备份。临时 Diff 只存在于内存，退出前需要另存比较内容。
+先正常退出 `md`，有草稿就按退出提示保存。已命名的标签会记录到 `~/Library/Application Support/Markdown Editor/workspace.json`，开启恢复设置时下次启动会重新打开。安装前把该文件与旧包一起备份。临时 Diff 只存在于内存，退出前需要另存比较内容。
+
+用户不需要保留任何内容时，可以直接由 Agent 退出并替换：用 `NSRunningApplication.runningApplications(withBundleIdentifier:)` 按 `bundleURL` 找到实例，调 `terminate()`（等同正常退出，会走 `OnBeforeQuit`），轮询到不再有实例后再 `renameatx_np`。不要把 `terminate()` 与交换并行，运行中的进程会拖住旧 bundle。
+
+替换后核对三件事：`codesign --verify --strict`、`cmp` 新旧二进制与 `go version -m` 里的 `dep github.com/egoist/mygo` 版本、`open -g -a` 启动后用 `CGWindowListCopyWindowInfo` 确认有该 pid 的 layer 0 主窗口。
 
 ## 安装版验证
 
