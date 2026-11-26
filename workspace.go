@@ -71,6 +71,8 @@ func (a *application) toggleMarkdownWrap() {
 
 func (a *application) workspaceShortcuts(c *ui.Context) {
 	switch {
+	case c.Shortcut(ui.Cmd|ui.Alt, ui.Key1):
+		a.toggleOutline()
 	case c.Shortcut(ui.Ctrl, ui.KeyTab):
 		a.cycleTab(1)
 	case c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab):

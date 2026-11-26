@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -15,14 +16,17 @@ type mixedSyntax struct {
 	version      uint64
 	first, last  int
 	masks, shown []editor.Replacement
+	mono         ui.Font
+	lineHeight   float32
 }
 
-func (t *tab) applyMixedSyntax() {
+func (t *tab) applyMixedSyntax(mono ui.Font) {
 	m, e := &t.syntax, &t.doc.source
 	text := e.Buffer.Snapshot()
 	sel := e.Selection()
 	first, last := text.LineOf(min(sel.Anchor, sel.Head)), text.LineOf(max(sel.Anchor, sel.Head))
-	if m.doc == nil || m.version != text.Version() {
+	changed := m.doc == nil || m.version != text.Version()
+	if changed {
 		if m.doc == nil {
 			m.doc = parser.New(markdownExtensions)
 		}
@@ -30,6 +34,26 @@ func (t *tab) applyMixedSyntax() {
 		src := t.doc.markdown()
 		m.doc.Set(src)
 		m.masks = syntaxMasks(m.doc, src, m.masks[:0])
+	}
+	if changed || m.first < 0 || m.mono != mono || m.lineHeight != e.LineHeight {
+		m.mono, m.lineHeight = mono, e.LineHeight
+		var styles []editor.LineStyle
+		for i := 1; i < m.doc.Len(); i++ {
+			b := m.doc.Block(i)
+			switch b.Kind {
+			case parser.Heading:
+				styles = append(styles, editor.LineStyle{
+					Line: text.LineOf(b.Start), Font: ui.Font{Size: mono.Size * (16.5 / 13)}, LineHeight: e.LineHeight,
+				})
+			case parser.Table, parser.CodeBlock:
+				font := mono
+				font.Size *= 12.5 / 13
+				for line, end := text.LineOf(b.Start), text.LineOf(max(b.Start, b.End-1)); line <= end; line++ {
+					styles = append(styles, editor.LineStyle{Line: line, Font: font, LineHeight: e.LineHeight})
+				}
+			}
+		}
+		e.SetLineStyles(styles)
 	}
 	if m.first != first || m.last != last {
 		m.first, m.last = first, last

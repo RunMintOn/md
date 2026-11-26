@@ -10,8 +10,8 @@
 
 ## 工具栏（`toolbar.go`）
 
-- 窗口用 `mygo.TitleBarHiddenInset` 和 `TrafficLightPosition{Y: 15}`。桌面顶行至少 44 点，依次容纳交通灯、标签和新建按钮、拖拽区、视图切换及常用操作。
-- 视图用 `RoleRadioGroup` 与选中下划线。窄窗 `<760` 只显示图标。换行、查找在文档纸头，换行、大纲和 Diff 折叠用 `RoleToggleButton`。
+- 窗口用 `mygo.TitleBarHiddenInset` 和 `TrafficLightPosition{Y: 15}`。桌面顶行至少 44 点，依次容纳交通灯、标签和新建按钮、拖拽区、视图切换及保存、打开。
+- 视图用 `RoleRadioGroup` 与选中下划线。窄窗 `<760` 只显示图标。换行、查找在文档纸头，大纲的开关固定在纸面左侧。换行、大纲和 Diff 折叠用 `RoleToggleButton`。
 - 打开文件用带加号的文件夹（`openIcon`），新建用 `+`，Diff 用带加号的方框加 `Diff` 文字。
 - 自建控件用 `quietButton`（`ButtonBase`、7 点圆角和弱文字色）。悬停与按下分别用 `SurfaceHover` 和 `SurfacePressed`。
 - **坑：`ui.ButtonBase(...).Menu(...)` 在本主题下会画成筛选器样式的下拉，且紧邻时底色贴在一起。** 已全部换成显式按钮；新增控件不要用 `.Menu`，除非确实需要菜单。
@@ -20,18 +20,20 @@
 ## 标签栏（`toolbar.go::tabStrip`）
 
 - 标签常驻。当前标签有纸面胶囊与轻阴影，其他标签直接落在桌面上。
-- 标签滚动区测量文档名，宽度随标签长度与窗口剩余空间变化。溢出时出现 `Open tabs`，保持新建入口和当前标签的关闭控件可见。
+- 标签滚动区测量文档名，宽度随标签长度与窗口剩余空间变化。溢出时 `Open tabs` 显示被遮挡的标签数量。关闭按钮与未保存圆点共享一个固定宽度的区域，指针悬停或键盘聚焦时显示关闭按钮。
 - 切换标签时 `revealTab` 记录目标，下一帧 `ScrollIntoView()` 把它带入视野（只做一帧，避免每帧抢滚动）。
-- 拖拽排序：标签按钮 `.Drag(t)`，每个标签区域用 `ui.DragOver[*tab](region)` 高亮、`ui.Drop[*tab](region)` 用 `slices.Insert`/`Delete` 改序。**按下的点必须落在标签文字按钮上**，落在关闭按钮上拖不走（关闭按钮自己带拖拽路线）。
+- 拖拽排序从标签文字按钮发起。`ui.DragOver[*tab]` 显示细竖线，指针位于目标标签的左半或右半时分别表示插在前面或后面。
 - 新建 Markdown 和新建 Diff 紧跟标签区。
 
-## 阅读模式：查找、大纲、跳转（`reading.go`）
+## 查找、大纲与跳转（`find.go` / `reading.go`）
 
-- `tab.isReading()` 只对应整页预览。整页预览在渲染文本里查找，Mixed 使用源码编辑器的查找和选区。
+- `tab.isReading()` 对应整页预览，查找匹配渲染文本。源码、Mixed、分栏使用同一个 MyGo 源码查找状态。查找条是纸头下方的布局行。源码查找的匹配范围与替换放在「Find Options」和替换行中。
+- 分栏预览使用 `DecorateSourceSpan` 将源码命中映射到渲染文字。源码计数包括链接地址和 Markdown 语法，预览纸头统计映射成功的命中。进入新命中时，预览定位到包含该命中的块。
 - `readingState.readingIndex()` 用 `parser.New(markdownExtensions)` 解析 `doc.markdown()`，缓存 headings（`{offset, level, label}`）与版本号；版本取 `Buffer.Version()`，变了才重建。
 - 查找匹配建在 parser 的 PlainText 上（段落、标题、表格单元格）或 `Lines()` 上（代码、HTML、数学块）。匹配偏移是块内偏移，`anchor` 是外层块起点（表格单元格用 table 起点），跳转靠 `reveal(anchor)`。
 - `reveal()` 设 `target` 并置 `pending`，渲染时由 `Options.ObserveBlock` 回调比对块起点，命中就 `el.ScrollIntoView()`。
-- 高亮用 `Options.DecorateSpans` 回调（MyGo 补丁提供，见 `docs/mygo.md`）。回调返回 `nil` 表示「不改」，返回新 spans 才替换；当前匹配的块用 `r.matchColor = Warning.Alpha(.35)`。
+- 整页预览查找用 `Options.DecorateSpans` 处理渲染文本偏移，分栏用同一渲染器的源码偏移回调。两者都保留行内对象，主题提供普通和当前命中的颜色。见 `docs/mygo.md`。
+- 大纲展开时占 146–208 点，收起时占 30 点。箭头停在原位，可点击或用 `⌘⌥1`。标题跳转在源码定位行，在预览定位块，分栏同时处理两边。
 - Mixed 只在源码版本改变时更新解析结果，选区改变时筛出当前应隐藏的标记范围。
 
 ## Mixed：连续编辑与语法收起（`mixed.go`）
@@ -40,7 +42,7 @@
 - `mixedSyntax` 按 `Buffer.Version()` 缓存 parser 结果；选区首尾行变化时才重筛替换范围。应用排版参数前调 `applyMixedSyntax()`，非 Mixed 或 HTML 文件调 `SetReplacements(nil)`。
 - **只收起选区之外的行**，光标所在行原样显示源码：编辑时随时能看到自己写的 Markdown。
 - 当前收起范围：ATX 标题的 `#` 前缀与闭尾、`*`/`_` 强调与粗体、删除线、链接文字外的括号与地址、行内代码反引号、无序列表 `-`→`•`。引用、表格、围栏代码块、HTML 保持源码。
-- 渲染态用 `style.liveSource`（纸面背景 + 正文色 + 系统字体 + 关行号），标题与粗体只改字重，不用 Markdown token 颜色。
+- 渲染态用 `style.liveSource`，采用系统字体、关闭行号、加大行距。标题行增大字号，围栏代码和表格源码用等宽字体。`editor.SetLineStyles` 在内容或字号改动后更新这些行的样式。
 - 不要再改回「每块一个 `markdown.View` + 单独 editor」的做法：它把文档切成多个焦点，必须点铅笔进、点 Done 出，用户明确否决。
 - 已知取舍：表格与代码块在 Mixed 里是源码，完整排版看 Preview。
 
@@ -52,7 +54,7 @@
 
 ## 预览排版与来回定位
 
-- 预览列宽上限 680 点，分栏上限 620 点。正文 16 点、行高 1.65，标题用 Iowan Old Style 和 Songti SC，表格用横线。紧凑分栏减小一级标题与各表格列的宽度上限。
+- 预览列宽上限 680 点，分栏上限 620 点。正文 16 点、行高 1.8，标题用 Iowan Old Style 和 Songti SC，表格每行底部画横线。紧凑分栏减小一级标题与各表格列的宽度上限。
 - 进入预览：`setMode` 记 `previewEntryY` 与 `previewEntrySelection`，用 `topSourceOffset()` 得到顶部块放 `reading.previewAnchor`。`ObserveBlock` 量到块 bounds 后写 `reading.alignY`，下一帧在 `TrackScroll` 之前赋值给 `ScrollState.Y`。
 - **坑：不要在 `ObserveBlock` 里直接写 `scroll.Y`，也不要 `ScrollState.ScrollTo`。** 前者会被当帧布局回写覆盖，后者依赖动画帧，离屏或静止的真窗口不推帧，会卡在文首。
 - 离开预览：先恢复选区（`previewEntrySelection`）再 `SetScrollY`。顺序相反时 `SetSelections` 的 reveal 会把滚动带偏，光标位置也跟着变。
@@ -61,10 +63,10 @@
 
 ## 设置窗口（`settings.go` / `settings_darwin.*`）
 
-- 独立窗口默认 660×520，顶部 `ui.Segmented` 四页（General / Editor / Appearance / Default Apps）。
+- 独立窗口默认 660×520，左侧起排四个页签（General / Editor / Appearance / Default Apps），选中页签带下划线。
 - 值写 `PathUserData/settings.json`，改动后调 `preferencesChanged()`：落盘 + 刷新主窗口与设置窗口。启动先 `loadPreferences()` 再决定是否 `restoreSession()`。
 - General 管理会话恢复。Editor 管理字体、行高、换行、行号、高亮和文本统计。
-- Appearance 管理系统、浅色、深色外观，暗色桌面可选暗纸或亮纸。`ui.ColorWell` 打开取色器。
+- Appearance 管理系统、浅色、深色外观，暗色桌面可选暗纸或亮纸。自定义色块旁显示十六进制色值，六个预设单独一行。`ui.ColorWell` 打开不透明主题色取色器。
 - Default Apps 每行对应 `Info.plist` 的一个内容类型。点击单行按钮后调用 `NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`，再回读实际关联。使用显式声明的内容类型，避免 `.ts` 匹配到 MPEG 视频。
 - **应用菜单需自定义 `RoleAppMenu` 子菜单**才能插入 `Settings…`（`⌘,`）；直接写 `{Role: mygo.RoleAppMenu}` 无法扩展。
 - 窗口外观不随 `c.Theme().Dark` 自动变：统一由 `a.style(c)` 按 `prefs.Appearance` 决定，因为自定义 `NSApp.appearance` 后 MyGo 不再回写主题。
@@ -78,7 +80,6 @@
 - **坑：macOS 可能按应用路径缓存旧图标。** 已安装的包与构建包即使包含相同的 `.icns`，`NSWorkspace.icon(forFile:)` 也可能给安装路径返回旧图。更新包时改资源名并递增 `CFBundleVersion`。当前资源名为 `MarkdownEditor.icns`。
 - **坑：仅换包内图片时，已运行实例的 Dock 仍是满幅。** 启动时用同一套图标生成的 256 像素 `DockIcon.png` 设置 `NSApp.applicationIconImage` 和 `NSDockTile.contentView`。Finder 和启动台继续从应用包读取 `MarkdownEditor.icns`。
 - 卡片（无背景的 hash）导出到 1024 平方画布上会因内缩而变小；若要保留满幅观感，需要另做一份 macOS 专用组合图。
-- 大纲面板固定在左侧，宽度 `min(208, max(146, window*.235))`，由 `⌘⌥1` 或工具栏切换；点击标题在阅读模式走 `reveal`，在源码模式走 `LineOf` + `ScrollTo`。
 - 阅读主题按缩放和可用宽度选：`style.readingTheme(zoom, width)`，宽度 <305 用 compact 主题（缩窄表格列、减小内边距）。
 
 ## 视图状态与快捷键

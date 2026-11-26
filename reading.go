@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -47,6 +46,7 @@ type readingState struct {
 	alignPreview    bool
 	alignY          *float32
 	matchColor      ui.Color
+	splitFind       splitFind
 }
 
 func (t *tab) isReading() bool { return t.mode == previewMode }
@@ -91,6 +91,10 @@ func (t *tab) setupReading() {
 		if r.pending && start == r.target {
 			el.ScrollIntoView()
 			r.pending = false
+		}
+		if f := &r.splitFind; t.mode == splitMode && f.reveal && f.hitCurrent {
+			el.ScrollIntoView()
+			f.reveal = false
 		}
 		if t.isReading() && r.find.open && len(r.find.matches) > 0 {
 			m := r.find.matches[r.find.current]
@@ -227,91 +231,66 @@ func (t *tab) closeReadingFind() {
 	t.reading.find.focus = false
 }
 
-func (t *tab) findBar(c *ui.Context, style *editorStyle) {
-	r := &t.reading
-	f := &r.find
-	r.matchColor = style.ui.Warning.Alpha(.35)
-	ui.Row(c.Key("find-bar")).FillWidth().Shrink(0).Height(42).Padding(0, 10, 4, 10).Gap(5).
-		AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Grow(1).MinWidth(0)
-		input := ui.TextInput(c, &f.query).Label("Find in document").Placeholder("Find in document").
-			Width(232).MinWidth(0).Shrink(1).FontSize(13).
-			OnTextKey(func(k ui.TextKey) bool {
-				switch {
-				case k.Key == ui.KeyEnter && (k.Mods == 0 || k.Mods == ui.Shift):
-					f.query = k.Text()
-					t.stepReadingFind(k.Mods == ui.Shift)
-					return true
-				case k.Key == ui.KeyEscape:
-					t.closeReadingFind()
-					return true
-				}
-				return false
-			})
-		if f.focus {
-			input.Focus()
-			f.focus = false
-		}
-		t.refreshReadingFind()
-		status := ""
-		if f.query != "" {
-			status = "No results"
-			if len(f.matches) > 0 {
-				status = fmt.Sprintf("%d of %d", f.current+1, len(f.matches))
-			}
-		}
-		ui.Text(c, status).FontSize(12).TextColor(style.ui.TextMuted).Width(68).SingleLine()
-		if toolButton(c, "Find Previous", upIcon, len(f.matches) == 0).Width(28).Clicked() {
-			t.stepReadingFind(true)
-		}
-		if toolButton(c, "Find Next", downIcon, len(f.matches) == 0).Width(28).Clicked() {
-			t.stepReadingFind(false)
-		}
-		if toolButton(c, "Close Find", closeIcon, false).Width(28).Clicked() ||
-			c.Shortcut(0, ui.KeyEscape) {
-			t.closeReadingFind()
-			c.Invalidate()
-		}
-	})
-}
-
-func (a *application) outlineWidth(window float32) float32 {
-	if !a.outline {
-		return 0
-	}
-	return outlineWidth(window)
-}
-
 func outlineWidth(window float32) float32 { return min(208, max(146, window*.235)) }
 
-func (t *tab) outlineView(c *ui.Context, style *editorStyle, width float32) {
-	t.readingIndex()
-	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Background(style.ui.Surface).
-		Radius(paperRadius).Clip().Children(func() {
-		paperHead(c, "Outline", width, nil)
-		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).FillWidth().Padding(7, 5, 10).Children(func() {
-				for _, h := range t.reading.headings {
-					item := quietButton(c.Key(h.offset), h.label, false).FillWidth().MinWidth(0).
-						Height(28).Justify(ui.Start).Padding(0, 6, 0, 7+float32(h.level-1)*9)
-					if t.reading.outlineAt == h.offset+1 {
-						item.Background(style.ui.SurfacePressed).TextColor(style.ui.Text)
+var outlineChevron = lineIcon(`<path d="m14 6-6 6 6 6"/>`)
+
+func (a *application) outlineView(c *ui.Context, t *tab, width float32) {
+	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Padding(2, 0, 0, 0).
+		Children(func() {
+			ui.Row(c.Key("outline-head")).Height(paperHeadHeight).Shrink(0).AlignItems(ui.Center).Children(func() {
+				btn := quietButton(c.Key("outline"), "Outline", false).Size(22, 22).
+					Role(ui.RoleToggleButton).Expanded(a.outline).Checked(a.outline)
+				btn.Children(func() {
+					icon := ui.Icon(c, outlineChevron).Size(14, 14)
+					if !a.outline {
+						icon.Rotate(180)
 					}
-					item.Children(func() {
-						ui.Text(c, h.label).FontSize(12).MinWidth(0).SingleLine()
-					})
-					item.OnClick(func() {
-						t.reading.outlineAt = h.offset + 1
-						if t.isReading() {
-							t.reading.reveal(h.offset)
-						} else {
-							line := t.doc.source.Buffer.Snapshot().LineOf(h.offset)
-							t.doc.source.ScrollTo(line)
+				})
+				btn.OnClick(a.toggleOutline)
+			})
+			if !a.outline {
+				return
+			}
+			t.readingIndex()
+			headings := t.reading.headings
+			ui.Scroll(c).Fill().Children(func() {
+				ui.Column(c).FillWidth().Children(func() {
+					for i, h := range headings {
+						nested := i+1 < len(headings) && headings[i+1].level > h.level
+						indent := min(float32(h.level-1)*22, max(0, width-88))
+						if nested {
+							indent += 16
 						}
-						c.Invalidate()
-					})
-				}
+						item := quietButton(c.Key(h.offset), h.label, false).FillWidth().MinWidth(0).
+							Height(31).Justify(ui.Start).Padding(0, 4, 0, indent)
+						active := t.reading.outlineAt == h.offset+1 || t.reading.outlineAt == 0 && i == 0
+						weight := 400
+						if active {
+							weight = 600
+							item.TextColor(c.Theme().Text)
+						}
+						item.Children(func() {
+							if nested {
+								ui.Box(c).Absolute().Left(indent-16).Top(10).Size(11, 11).PassThrough().Children(func() {
+									ui.Icon(c, downIcon).Size(11, 11)
+								})
+							}
+							ui.Text(c, h.label).FontSize(12.5).FontWeight(weight).MinWidth(0).SingleLine()
+						})
+						item.OnClick(func() {
+							t.reading.outlineAt = h.offset + 1
+							if t.isReading() || t.mode == splitMode {
+								t.reading.reveal(h.offset)
+							}
+							if !t.isReading() {
+								line := t.doc.source.Buffer.Snapshot().LineOf(h.offset)
+								t.doc.source.ScrollTo(line)
+							}
+							c.Invalidate()
+						})
+					}
+				})
 			})
 		})
-	})
 }

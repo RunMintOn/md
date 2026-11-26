@@ -142,8 +142,10 @@ func (state *associationSettings) view(c *ui.Context, p *preferences, apply func
 						}
 					}
 					ui.Text(c, note).Grow(1).MinWidth(0).Wrap().FontSize(12).TextColor(theme.TextMuted)
-					ui.Button(c, "Restore previous app").
-						Disabled(!available || !stillMD || state.changing != "").OnClick(restore)
+					quietButton(c.Key("restore-button"), "Restore previous app", !available || !stillMD || state.changing != "").
+						Height(26).Padding(0, 10).Border(1, theme.Border).Children(func() {
+						ui.Text(c, "Restore previous app").FontSize(12)
+					}).OnClick(restore)
 				} else {
 					ui.Text(c, note).Wrap().FontSize(12).TextColor(theme.TextMuted)
 				}
@@ -163,8 +165,8 @@ func (state *associationSettings) groupView(c *ui.Context, group int, files []do
 		FillWidth().Height(29).Padding(0, 6).AlignItems(ui.Center).Gap(6).Expanded(open)
 	header.Children(func() {
 		ui.Icon(c, chevronIcon).Size(13, 13).Rotate(rotation)
-		ui.Text(c, associationGroups[group]).FontSize(11).FontWeight(650).Grow(1)
-		ui.Text(c, fmt.Sprint(len(files))).FontSize(11)
+		ui.Text(c, associationGroups[group]).FontSize(11.5).Grow(1)
+		ui.Text(c, fmt.Sprint(len(files))).FontSize(10.5)
 	})
 	header.OnClick(func() { state.closed[group] = !state.closed[group] })
 	if !open {
@@ -176,23 +178,26 @@ func (state *associationSettings) groupView(c *ui.Context, group int, files []do
 		ui.Box(c).FillWidth().Height(1).Background(theme.Text.Alpha(.10))
 		ui.Row(c.Key(id)).FillWidth().Height(35).AlignItems(ui.Center).Padding(0, 6).Gap(12).Children(func() {
 			ui.Text(c, name).Font("monospace").FontSize(12).Width(144).SingleLine()
+			if handler.isMD {
+				ui.Box(c).Grow(1)
+				ui.Text(c, "md").Label("Default").Padding(2, 7).Radius(4).
+					Background(theme.Text).TextColor(theme.Surface).FontSize(11).FontWeight(600)
+				return
+			}
 			nameOfApp := handler.name
 			if nameOfApp == "" {
 				nameOfApp = "No default app"
 			}
 			ui.Text(c, nameOfApp).Grow(1).MinWidth(0).SingleLine().FontSize(12).
 				TextColor(theme.TextMuted).Tooltip(nameOfApp)
-			if handler.isMD {
-				ui.Text(c, "Default").Padding(3, 8).Radius(controlRadius).
-					Background(theme.SurfacePressed).TextColor(theme.Text).FontSize(11)
-				return
-			}
 			label := "Set to md"
 			if state.changing == id {
 				label = "Waiting…"
 			}
-			ui.Button(c, label).Label("Set " + name + " to md").Tooltip(label).Disabled(state.changing != "").
-				OnClick(func() { apply(id) })
+			quietButton(c.Key("set"), "Set "+name+" to md", state.changing != "").Height(26).Padding(0, 4).Tooltip(label).
+				Children(func() {
+					ui.Text(c, label).FontSize(11.5).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border)
+				}).OnClick(func() { apply(id) })
 		})
 	}
 }

@@ -145,6 +145,7 @@ def patch_diff_panes(editor):
     replace(view, "type DiffState struct {", """// DiffSplitDecoration adds room for the paper between and above the editors.
 type DiffSplitDecoration struct {
 	Gap, HeaderHeight float32
+	FillerBackground  ui.Color
 	Pane func(ui.Element)
 	Header func(*ui.Context, DiffSide)
 }
@@ -218,6 +219,203 @@ type DiffState struct {
 			p.Line(x, r.Y+4, x, r.Y+r.H-4, 1, t.Accent)
 		})
 	}""")
+    replace(editor / "diffparts.go", "// Font is the viewer's font, and Theme its colors.",
+        """// OriginalWidth is the original pane's width in a split diff.
+func (s *DiffSeparator) OriginalWidth() float32 { return s.oldWidth }
+
+// Font is the viewer's font, and Theme its colors.""")
+    replace(editor / "diffside.go", "\t\t// A filler: hatched at -45°",
+        """		if decoration := s.d.SplitDecoration; decoration != nil && decoration.FillerBackground.A > 0 {
+			p.Fill(r, decoration.FillerBackground, 0)
+			return
+		}
+		// A filler: hatched at -45°""")
+
+
+def patch_active_line(editor):
+    state = editor / "state.go"
+    replace(state, "\t// ExternalFindBar leaves placement",
+        """	// ActiveLineTextWidth limits the active line highlight to its text.
+	ActiveLineTextWidth bool
+	// ExternalFindBar leaves placement""")
+    replace(state, "activeLine: !st.NoActiveLine,",
+        "activeLine: !st.NoActiveLine, activeLineTextWidth: st.ActiveLineTextWidth,")
+    replace(editor / "editor.go", "\texternalFindBar   bool",
+        "\tactiveLineTextWidth bool\n\texternalFindBar   bool")
+    replace(editor / "paint.go", """		if active && !lineSelected {
+			p.Fill(ui.Rect{X: textRect.X, Y: y, W: textRect.W, H: lh}, ct.ActiveLine, 0)
+		}""", """		if active && !lineSelected {
+			if ed.o.activeLineTextWidth {
+				ed.fillRange(p, f, l, row, ox, y, 0, len(l.disp), ct.ActiveLine, 0)
+			} else {
+				p.Fill(ui.Rect{X: textRect.X, Y: y, W: textRect.W, H: lh}, ct.ActiveLine, 0)
+			}
+		}""")
+
+
+def patch_color_well(ui):
+    replace(ui / "api_gen.go", "func ColorWell(c *Context, color *Color) Element {",
+        "func ColorWell(c *Context, color *Color, opaque ...bool) Element {")
+    replace(ui / "api_gen.go", "coreColorWell(_ctx, color)", "coreColorWell(_ctx, color, opaque...)")
+    picker = ui / "colorpicker.go"
+    replace(picker, "func coreColorWell(c *context, color *Color) *node {",
+        "func coreColorWell(c *context, color *Color, opaque ...bool) *node {")
+    replace(picker, "picker := coreColorPicker(c, color)", "picker := coreColorPicker(c, color, opaque...)")
+    replace(picker, "func coreColorPicker(c *context, color *Color) *node {",
+        "func coreColorPicker(c *context, color *Color, opaque ...bool) *node {\n\tnoAlpha := len(opaque) > 0 && opaque[0]")
+    replace(picker, "\tset := func(x hsva) {", """	set := func(x hsva) {
+		if noAlpha {
+			x.a = 1
+		}""")
+    source = picker.read_text()
+    start = source.index("\t\topaque := hsva{x.h, x.s, x.v, 1}.color()")
+    end = source.index("\t\t// The color, and its hex.", start)
+    before = source[start:end]
+    replace(picker, before, "\t\tif !noAlpha {\n" + "".join(
+        "\t" + line if line.strip() else line for line in before.splitlines(keepends=True)
+    ).rstrip() + "\n\t\t}\n")
+
+
+def patch_paper_find(editor, markdown):
+    state = editor / "state.go"
+    replace(state, "\tRenderFindBar     func(c *ui.Context, bar ui.Element, f *FindBar)",
+        """	// ExternalFindBar leaves placement of the find bar to BuildFindBar.
+	ExternalFindBar   bool
+	RenderFindBar     func(c *ui.Context, bar ui.Element, f *FindBar)""")
+    replace(state, "renderFindBar: st.RenderFindBar,",
+        "externalFindBar: st.ExternalFindBar, renderFindBar: st.RenderFindBar,")
+    replace(editor / "editor.go", "\trenderFindBar     func(*ui.Context, ui.Element, *FindBar)",
+        "\texternalFindBar   bool\n\trenderFindBar     func(*ui.Context, ui.Element, *FindBar)")
+    replace(editor / "build.go", "if ed.find.open {\n\t\ted.buildFindBar(c)",
+        "if ed.find.open && !ed.o.externalFindBar {\n\t\ted.buildFindBar(c)")
+    replace(editor / "paint.go", "if ed.find.open && findBarSize",
+        "if ed.find.open && !ed.o.externalFindBar && findBarSize")
+    replace(editor / "parts.go", """func (ed *editor) buildFindBar(c *ui.Context) {
+	f := &ed.find
+	f.update(ed)
+	t := c.Theme()""", """func (ed *editor) buildFindBar(c *ui.Context) {
+	t := c.Theme()""")
+    replace(editor / "parts.go", """	f.builtW = ed.fitWidth()
+	render := ed.o.renderFindBar""", """	ed.find.builtW = ed.fitWidth()
+	ed.drawFindBar(c, bar, ed.o.renderFindBar)
+}
+
+// FindOpen reports whether the editor is currently finding or replacing.
+func (st *State) FindOpen() bool { return st.ed.find.open }
+
+// BuildFindBar builds the editor's finder into a toolbar outside View.
+func (st *State) BuildFindBar(c *ui.Context, bar ui.Element, render func(*ui.Context, ui.Element, *FindBar)) {
+	st.ensure()
+	if st.ed.find.open {
+		st.ed.drawFindBar(c, bar.Role(ui.RoleToolbar), render)
+	}
+}
+
+func (ed *editor) drawFindBar(c *ui.Context, bar ui.Element, render func(*ui.Context, ui.Element, *FindBar)) {
+	f := &ed.find
+	f.update(ed)""")
+    replace(editor / "find.go", "// maxMatches bounds", """// CurrentFindMatch is the current source-byte range after the finder was built.
+func (st *State) CurrentFindMatch() (Selection, bool) {
+	f := &st.ed.find
+	if !f.open || f.current >= len(f.matches) {
+		return Selection{}, false
+	}
+	m := f.matches[f.current]
+	return Selection{Anchor: m.start, Head: m.end}, true
+}
+
+// VisitFindMatches visits the source-byte ranges intersecting [start, end)
+// after the finder was built.
+func (st *State) VisitFindMatches(start, end int, visit func(match Selection, current bool)) {
+	f := &st.ed.find
+	if !f.open {
+		return
+	}
+	i := sort.Search(len(f.matches), func(i int) bool { return f.matches[i].end > start })
+	for ; i < len(f.matches) && f.matches[i].start < end; i++ {
+		m := f.matches[i]
+		visit(Selection{Anchor: m.start, Head: m.end}, i == f.current)
+	}
+}
+
+// maxMatches bounds""")
+    view = markdown / "view.go"
+    replace(view, "\tDecorateSpans func(*parser.Block, int, []ui.Span) []ui.Span",
+        """	DecorateSpans func(*parser.Block, int, []ui.Span) []ui.Span
+	// DecorateSourceSpan styles a text span by its original Markdown byte range.
+	// Exact means a byte-for-byte mapping. Return nil to retain the span.
+	DecorateSourceSpan func(span ui.Span, start, end int, exact bool) []ui.Span""")
+    replace(view, "\tvar el ui.Element\n\tswitch {\n\tcase len(ps) == 0:", """	if decorate := st.o.DecorateSourceSpan; decorate != nil {
+		// The original spans and their source marks are one-to-one.
+		at := 0
+		copied := false
+		for k := range ps {
+			var styled []ui.Span
+			for j, span := range ps[k].spans {
+				m := p.marks[at]
+				at++
+				if out := decorate(span, m.src, m.end, m.exact); out != nil {
+					if styled == nil {
+						styled = append([]ui.Span{}, ps[k].spans[:j]...)
+					}
+					styled = append(styled, out...)
+				} else if styled != nil {
+					styled = append(styled, span)
+				}
+			}
+			if styled != nil {
+				if !copied {
+					ps = append([]piece(nil), ps...)
+					copied = true
+				}
+				ps[k].spans = styled
+			}
+		}
+	}
+	var el ui.Element
+	switch {
+	case len(ps) == 0:""")
+    replace(view, "if decorate := st.o.DecorateSpans; decorate != nil {",
+        "if decorate := st.o.DecorateSpans; decorate != nil && st.o.DecorateSourceSpan == nil {")
+    code = markdown / "code.go"
+    replace(code, '\t"time"\n', '\t"strings"\n\t"time"\n')
+    replace(code, """				el := ui.RichText(c, spans...)
+				if !st.o.WrapCode""", """				if st.o.DecorateSourceSpan != nil && ch.n > 0 {
+					spans = st.decorateCodeSource(b.Index, k*chunkLines, ch.spans)
+				}
+				el := ui.RichText(c, spans...)
+				if !st.o.WrapCode""")
+    replace(code, "// highlight tokenizes", """func (st *viewState) decorateCodeSource(block, line int, spans []ui.Span) []ui.Span {
+	text, start := st.doc.Line(block, line)
+	exact := strings.HasPrefix(st.doc.Source()[start:], text)
+	var styled []ui.Span
+	for i, span := range spans {
+		var out []ui.Span
+		if span.Text == "\\\\n" {
+			line++
+			text, start = st.doc.Line(block, line)
+			exact = strings.HasPrefix(st.doc.Source()[start:], text)
+		} else if exact {
+			end := start + len(span.Text)
+			out = st.o.DecorateSourceSpan(span, start, end, true)
+			start = end
+		}
+		if out != nil {
+			if styled == nil {
+				styled = append([]ui.Span{}, spans[:i]...)
+			}
+			styled = append(styled, out...)
+		} else if styled != nil {
+			styled = append(styled, span)
+		}
+	}
+	if styled != nil {
+		return styled
+	}
+	return spans
+}
+
+// highlight tokenizes""")
 
 
 def patch_inline_images(markdown):

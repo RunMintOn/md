@@ -14,8 +14,8 @@ const (
 	paperGap         = 18
 	paperHeadHeight  = 34
 	previewMeasure   = 680
-	previewTopInset  = 6
-	sourceLineHeight = 1.55
+	previewTopInset  = 14
+	sourceLineHeight = 22.5 / 13
 )
 
 var sourceFont = ui.Font{Family: "monospace", Size: 13}
@@ -30,7 +30,7 @@ type editorStyle struct {
 	deskTop, deskBottom, shadow    ui.Color
 	paper, divider                 ui.Color
 	source, htmlSource, liveSource editor.Theme
-	reading                        [2][len(zoomLevels)]markdown.Theme
+	reading                        [3][len(zoomLevels)]markdown.Theme
 }
 
 func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
@@ -110,6 +110,11 @@ func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
 	s.source = *editor.DefaultTheme(&s.pageUI)
 	s.source.LineNumber = muted
 	s.source.ActiveLine = current
+	if !pageDark {
+		s.source.ActiveLineNumber = ui.Hex("#9F432F")
+		s.source.Match, s.source.CurrentMatch = ui.Hex("#F6E7C9"), ui.Hex("#E9CF9A")
+		s.source.Added, s.source.Deleted = ui.Hex("#47724B"), ui.Hex("#A1523E")
+	}
 	s.source.Tokens[editor.TokenHeading].Color = main
 	s.source.Tokens[editor.TokenLink].Color = link
 	s.source.Tokens[editor.TokenCode].Color = code
@@ -133,10 +138,10 @@ func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
 		}
 	}
 	prose := *markdown.DefaultTheme(&s.pageUI)
-	prose.FontSize, prose.LineHeight, prose.BlockSpacing = 16, 1.65, .95
+	prose.FontSize, prose.LineHeight, prose.BlockSpacing = 16, 1.8, 1.06
 	const serif = "Iowan Old Style, Songti SC, Georgia, serif"
-	prose.Headings[0] = markdown.HeadingStyle{Font: serif, Size: 2.22, Weight: 600, Top: 1.35, Bottom: .85}
-	prose.Headings[1] = markdown.HeadingStyle{Font: serif, Size: 1.43, Weight: 600, Top: 1.45, Bottom: .68}
+	prose.Headings[0] = markdown.HeadingStyle{Font: serif, Size: 2.31, Weight: 600, Top: 1.35, Bottom: 1.08}
+	prose.Headings[1] = markdown.HeadingStyle{Font: serif, Size: 1.38, Weight: 600, Top: 1.72, Bottom: .75}
 	for i := 2; i < len(prose.Headings); i++ {
 		prose.Headings[i].Font = serif
 	}
@@ -149,14 +154,20 @@ func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
 	prose.QuoteBarWidth, prose.QuoteBar, prose.Rule = 1, s.divider, s.divider
 	prose.TableBorder, prose.TableHeader = s.divider, s.paper
 	prose.TableRulesOnly = true
-	prose.TableCellPadding, prose.TableMaxColumn = [2]float32{.60, .36}, 18
+	prose.TableCellPadding, prose.TableMaxColumn = [2]float32{.60, .48}, 18
 	compact := prose
 	compact.Headings[0].Size = 1.78
-	compact.TableCellPadding[0], compact.TableMaxColumn = .30, 4.15
+	compact.TableCellPadding, compact.TableMaxColumn = [2]float32{.30, .36}, 4.15
+	find := prose
+	find.FontSize, find.LineHeight, find.BlockSpacing = 14.5, 1.75, .96
+	find.Headings[0].Size, find.Headings[0].Bottom = 29/14.5, 16.0/14.5
+	find.Headings[1].Size, find.Headings[1].Top, find.Headings[1].Bottom = 19.0/14.5, 24.0/14.5, 10.0/14.5
+	find.TableCellPadding = [2]float32{.60, .36}
 	for i, scale := range zoomLevels {
-		s.reading[0][i], s.reading[1][i] = prose, compact
-		s.reading[0][i].FontSize *= scale
-		s.reading[1][i].FontSize *= scale
+		for j, theme := range [...]markdown.Theme{prose, compact, find} {
+			theme.FontSize *= scale
+			s.reading[j][i] = theme
+		}
 		s.reading[1][i].TableMaxColumn /= scale
 	}
 	return s
@@ -177,12 +188,15 @@ func (s *editorStyle) sourceTheme(lang *editor.Language) *editor.Theme {
 	return &s.source
 }
 
-func (s *editorStyle) readingTheme(zoom int, width float32) *markdown.Theme {
-	compact := 0
-	if width < 305 {
-		compact = 1
+func (s *editorStyle) readingTheme(zoom int, width float32, finding bool) *markdown.Theme {
+	var variant int
+	switch {
+	case width < 305:
+		variant = 1
+	case finding:
+		variant = 2
 	}
-	return &s.reading[compact][zoom+normalZoom]
+	return &s.reading[variant][zoom+normalZoom]
 }
 
 func splitWidths(w, share float32) (left, right float32) {

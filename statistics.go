@@ -116,25 +116,31 @@ func (a *application) statisticsFooter(c *ui.Context, d *document, style *editor
 		return
 	}
 	n, selected := d.statistics()
+	chars, tokens := groupedNumber(n.chars), groupedNumber(n.tokens(a.prefs))
 	summary := fmt.Sprintf("%s chars · %s Han · %s words · ≈ %s tokens",
-		groupedNumber(n.chars), groupedNumber(n.han), groupedNumber(n.words), groupedNumber(n.tokens(a.prefs)))
+		chars, groupedNumber(n.han), groupedNumber(n.words), tokens)
 	if selected {
 		summary += " · Selection"
 	}
-	compact := fmt.Sprintf("%s chars · ≈ %s tokens", groupedNumber(n.chars), groupedNumber(n.tokens(a.prefs)))
+	middle := fmt.Sprintf(" chars · %s Han · %s words · ≈ ", groupedNumber(n.han), groupedNumber(n.words))
+	if width < 380 || selected {
+		middle = " chars · ≈ "
+	}
+	suffix := " tokens"
 	if selected {
-		compact += " · Selected"
+		suffix += " · Selection"
 	}
-	label := summary
-	if width < 380 {
-		label = compact
+	emphasis := func(value string) ui.Span {
+		return ui.Span{Text: value, Weight: 600, Color: style.pageUI.Text, Size: 11}
 	}
-	if width < 215 {
-		label = fmt.Sprintf("≈ %s tokens", groupedNumber(n.tokens(a.prefs)))
+	spans := []ui.Span{emphasis(chars), {Text: middle, Size: 11}, emphasis(tokens), {Text: suffix, Size: 11}}
+	inset := min(24, width*.06)
+	if needed, _ := c.MeasureText(0, spans...); needed > width-2*inset {
+		spans = []ui.Span{{Text: "≈ ", Size: 11}, emphasis(tokens), {Text: " tokens", Size: 11}}
 	}
 	ui.Row(c.Key("statistics")).FillWidth().Height(29).Shrink(0).AlignItems(ui.Center).
-		Justify(ui.End).Padding(0, min(24, width*.06), 3).Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(style.pageUI.TextMuted).
+		Justify(ui.End).Padding(0, inset, 3).Children(func() {
+		ui.RichText(c, spans...).FontSize(11).TextColor(style.pageUI.TextMuted).
 			FontFeatures("tnum").SingleLine().Tooltip(summary)
 	})
 }

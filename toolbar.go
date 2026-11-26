@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -20,7 +21,6 @@ var (
 	plusIcon    = lineIcon(`<path d="M5 12h14M12 5v14"/>`)
 	closeIcon   = lineIcon(`<path d="m6 6 12 12M18 6 6 18"/>`)
 	diffIcon    = lineIcon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h3m4 0h4m-2-2v4"/>`)
-	outlineIcon = lineIcon(`<path d="M4 6h3m3 0h10M4 12h3m3 0h10M4 18h3m3 0h10"/>`)
 	wrapIcon    = lineIcon(`<path d="M4 6h16M4 11h12a3 3 0 1 1 0 6h-5m2.5-2.5L11 17l2.5 2.5M4 17h3"/>`)
 	foldIcon    = lineIcon(`<path d="M5 5h14M5 19h14m-10-9 3 3 3-3"/>`)
 )
@@ -84,7 +84,7 @@ func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 	bar := c.TitleBar()
 	w, _ := c.Size()
 	compact := w < 760
-	left, right := bar.Left+12, bar.Right+paperMargin
+	left, right := bar.Left+min(18, w*.023), bar.Right+paperMargin
 	ui.Row(c.Key("toolbar")).FillWidth().Height(max(titleHeight, bar.Height)).Shrink(0).
 		AlignItems(ui.Center).Gap(4).Padding(0, right, 0, left).
 		DragWindow().Children(func() {
@@ -96,7 +96,6 @@ func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 			for _, mode := range markdownModes {
 				reserve += optionWidth(c, mode.label, compact)
 			}
-			reserve += 38
 		}
 		a.tabStrip(c, style, w-left-right-reserve, compact)
 		ui.Box(c).Grow(1).MinWidth(0)
@@ -108,8 +107,6 @@ func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 						OnClick(func() { t.setMode(i) })
 				}
 			})
-			toolbarOption(c.Key("outline"), "Outline", "Outline", outlineIcon, true, a.outline).
-				Role(ui.RoleToggleButton).OnClick(a.toggleOutline)
 		}
 		if t.doc == nil {
 			a.diffToolbar(c, t.diff, compact)
@@ -177,35 +174,58 @@ func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, 
 	if !compact {
 		actions = 92
 	}
-	maxTabWidth := min(214, max(68, room-actions-6))
-	used := float32(6)
-	for _, t := range a.tabs {
+	widths := make([]float32, len(a.tabs))
+	for i, t := range a.tabs {
 		text, _ := c.MeasureText(0, ui.Span{Text: t.name(), Size: 12, Weight: 600})
-		dot := float32(0)
-		if t.dirty() {
-			dot = 12
-		}
-		used += min(maxTabWidth, text+43+dot) + 4
+		widths[i] = text + 36
 	}
+	measure := func(maxWidth float32) float32 {
+		used := float32(6 + max(0, len(widths)-1)*4)
+		for i := range widths {
+			widths[i] = min(widths[i], maxWidth)
+			used += widths[i]
+		}
+		return used
+	}
+	used := measure(min(214, max(62, room-actions-6)))
 	overflow := len(a.tabs) > 1 && used > room-actions
 	if overflow {
-		actions += 28
-		maxTabWidth = min(214, max(68, room-actions-6))
+		actions += 40
+		used = measure(min(214, max(62, room-actions-6)))
 	}
+	viewport := min(used, max(68, room-actions))
 	ui.Row(c.Key("tab-strip")).Shrink(0).Height(34).AlignItems(ui.Center).Gap(3).Children(func() {
-		ui.ScrollHorizontal(c.Key("tabs")).Width(min(used, max(68, room-actions))).FillHeight().Children(func() {
+		ui.ScrollHorizontal(c.Key("tabs")).Width(viewport).FillHeight().TrackScroll(&a.tabScroll).Children(func() {
 			ui.Row(c).Role(ui.RoleTabList).FillHeight().Padding(2, 3).AlignItems(ui.Center).Gap(4).Children(func() {
-				for _, t := range a.tabs {
-					tabView := a.tabButton(c.Key(t), t, style, maxTabWidth)
+				var dragged, target *tab
+				var after bool
+				for i, t := range a.tabs {
+					tabView, drop, insertAfter := a.tabButton(c.Key(t), t, style, widths[i])
 					if a.revealTab == t {
 						tabView.ScrollIntoView()
 						a.revealTab = nil
 					}
+					if drop != nil {
+						dragged, target, after = drop, t, insertAfter
+					}
+				}
+				if dragged != nil && a.moveTab(dragged, target, after) {
+					a.revealTab = a.active
+					c.Invalidate()
 				}
 			})
 		})
 		if overflow {
-			toolButton(c.Key("tab-list"), "Open tabs", chevronIcon, false).Width(25).Height(28).
+			hidden := 0
+			x := float32(3)
+			for _, width := range widths {
+				if x < a.tabScroll.X-.5 || x+width > a.tabScroll.X+viewport+.5 {
+					hidden++
+				}
+				x += width + 4
+			}
+			quietButton(c.Key("tab-list"), "Open tabs", false).Width(37).Height(26).Tooltip("Open tabs").
+				Children(func() { ui.Text(c, fmt.Sprintf("⋯ %d", max(1, hidden))).FontSize(11).SingleLine() }).
 				Menu(func(m *ui.Menu) {
 					for _, t := range a.tabs {
 						label := t.name()
@@ -235,39 +255,36 @@ func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, 
 	})
 }
 
-func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, maxWidth float32) ui.Element {
+func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width float32) (ui.Element, *tab, bool) {
 	active, dirty := t == a.active, t.dirty()
-	region := ui.Row(c).AlignItems(ui.Center).MaxWidth(maxWidth).Shrink(0).
-		Height(27).Padding(0, 2, 0, 0).Radius(controlRadius)
+	region := ui.Row(c).AlignItems(ui.Center).Width(width).Shrink(0).
+		Height(26).Padding(0, 2, 0, 0).Radius(controlRadius)
+	px, _, hovered := region.PointerPosition()
 	if active {
 		region.Background(style.ui.Surface).
 			Shadow(0, 1, 3, 0, style.shadow.Alpha(.19))
+	} else if hovered {
+		region.Background(style.ui.Surface.Alpha(.65))
 	}
-	if dragged, over := ui.DragOver[*tab](region); over && dragged != t {
-		region.Background(style.ui.SurfacePressed)
-	}
-	if dragged, dropped := ui.Drop[*tab](region); dropped && dragged != t {
-		from, to := slices.Index(a.tabs, dragged), slices.Index(a.tabs, t)
-		a.tabs = slices.Insert(slices.Delete(a.tabs, from, from+1), to, dragged)
-		a.revealTab = a.active
-		c.Invalidate()
-	}
+	after := px >= width/2
+	dragging, over := ui.DragOver[*tab](region)
+	dropped, take := ui.Drop[*tab](region)
 	region.Children(func() {
 		label := t.name()
 		if dirty {
 			label += ", unsaved changes"
 		}
 		selectTab := quietButton(c.Key("select"), label, false).Role(ui.RoleTab).Checked(active).Tooltip(t.name()).
-			Height(26).MinWidth(0).Shrink(1).Padding(0, 7, 0, 10).Gap(7).Drag(t)
+			Height(26).MinWidth(0).Grow(1).Padding(0, 3, 0, 10).Drag(t)
+		if selectTab.Dragging() {
+			selectTab.Background(style.ui.Surface).Shadow(0, 3, 8, 0, style.shadow.Alpha(.35))
+		}
 		ink, weight := style.ui.TextMuted, 450
 		if active {
 			ink, weight = style.ui.Text, 600
 		}
 		selectTab.Children(func() {
 			ui.Text(c, t.name()).SingleLine().MinWidth(0).FontSize(12).FontWeight(weight).TextColor(ink)
-			if dirty {
-				draftDot(c, ink)
-			}
 		})
 		selectTab.OnClick(func() {
 			if !active {
@@ -275,9 +292,45 @@ func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, maxWi
 			}
 		})
 		label = "Close " + t.name()
-		close := quietButton(c.Key("close"), label, a.busy).Size(24, 24).Tooltip(label)
-		close.Children(func() { ui.Icon(c, closeIcon).Size(12, 12) })
+		close := quietButton(c.Key("close"), label, a.busy).Size(21, 24).Shrink(0).Tooltip(label)
+		close.Children(func() {
+			if hovered || selectTab.FocusVisible() || close.Focused() {
+				ui.Icon(c, closeIcon).Size(11, 11)
+			} else if dirty {
+				draftDot(c, style.ui.Danger)
+			}
+		})
 		close.OnClick(func() { a.requestClose(t, false) })
+		if over && dragging != t {
+			marker := ui.Box(c.Key("drop-marker")).Absolute().Top(4).Bottom(4).Width(3).
+				Radius(2).Background(style.ui.Text).PassThrough()
+			if after {
+				marker.Right(0)
+			} else {
+				marker.Left(0)
+			}
+		}
 	})
-	return region
+	if !take || dropped == t {
+		dropped = nil
+	}
+	return region, dropped, after
+}
+
+func (a *application) moveTab(dragged, target *tab, after bool) bool {
+	from, to := slices.Index(a.tabs, dragged), slices.Index(a.tabs, target)
+	if from < 0 || to < 0 {
+		return false
+	}
+	if after {
+		to++
+	}
+	if from < to {
+		to--
+	}
+	if to == from {
+		return false
+	}
+	a.tabs = slices.Insert(slices.Delete(a.tabs, from, from+1), to, dragged)
+	return true
 }

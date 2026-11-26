@@ -19,7 +19,10 @@
 | `ui/markdown/code.go` | 代码块按 chunk 应用 `DecorateSpans` | 高亮能落进代码块 |
 | `ui/markdown/image.go`、`spans.go`、`view.go`、`table.go`、`copy.go` | 段落内的图片复用行内对象和异步图片缓存 | 在同一段落中显示文字和图片 |
 | `ui/markdown/theme.go`、`view.go`、`table.go` | 可选的标题字体和横线表格 | 预览正文仍用系统字体，标题用衬线 |
-| `ui/editor/diffview.go` | 可选的分栏纸头和间距 | 共用 Diff 滚动、编辑和拖动手柄，纸头独立于滚动视口 |
+| `ui/editor/diffview.go`、`diffparts.go`、`diffside.go` | 分栏纸头、间距、折叠区间的分栏宽度及空缺行背景 | 共用 Diff 滚动、编辑和拖动手柄，折叠条各自收在纸内 |
+| `ui/editor/state.go`、`editor.go`、`build.go`、`parts.go`、`find.go`、`paint.go` | 外置查找条、源码命中范围、按文字宽度绘制当前行 | 纸头下方放置原生查找条。分栏预览使用与源码相同的一套命中 |
+| `ui/markdown/view.go`、`code.go` | `Options.DecorateSourceSpan` | 用段落的复制映射和代码行的源码偏移画分栏命中 |
+| `ui/colorpicker.go`、`api_gen.go` | `ColorWell` 的不透明模式 | 主题色取色保留 HSB、色值和色板，透明度固定为 100% |
 
 所有补丁都经 `replace()` 校验匹配次数，**匹配串必须和上游源码逐字节一致**，命中数不为 1 会直接报错退出。
 
@@ -38,6 +41,7 @@
 - `wrapLinesNow` 依赖 `view.heights.wraps.known` 与 `text.EachLine`。纯文本批量测量换行，带样式、替换、行内提示或制表符的行走上游 `wrapLineNow`。`canBreak` 和 `isWordRune` 对 ASCII 使用等价的快速判断，保留上游 Unicode 换行规则。
 - 行内图片复用 `copy.go` 里原本给行内公式用的对象机制。`Options.InlineImageWidth` 由 `main.go` 按分栏宽度传入，0 表示窗口宽度。窄列（引用、列表、表格单元格）在 `inlineImageWidth` 里收缩。段落缓存键里包含宽度和等待图片的加载状态，图片加载完成后自动重建。
 - `DecorateSpans` 用于查找高亮，`reading.go::highlightMatch` 跳过 `ObjectWidth != 0` 的 span，避免把行内对象切断。
+- 分栏查找用 `State.BuildFindBar` 构建源码查找条，后续才读取 `CurrentFindMatch` 和 `VisitFindMatches`。后两者读本帧查找的字节区间，依赖按源码顺序排列的结果。渲染侧把 `para.marks` 与原始 span 一一对应，替换样式时保留文字与行内对象的顺序。代码块按 `Document.Line` 的起点推进源码偏移，带合成缩进的行保守跳过高亮。
 - Diff 的 `SplitDecoration` 只作用于分栏。修改间距时，侧栏布局、绘制宽度、手柄和键盘步进共用 `d.split.gap`。折叠行与查找控件的覆盖层以纸头底部为坐标原点。
 
 纸堆版新增的三个补丁都靠逐字节匹配，上游一改就报错退出，按报错给出的文件与匹配串重写即可：

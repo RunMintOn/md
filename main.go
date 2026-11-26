@@ -36,6 +36,7 @@ type tab struct {
 	syntax                  mixedSyntax
 	lastEdit                int
 	focusSource             bool
+	findOptions             bool
 	previewEntryY           float64
 	previewEntrySelection   editor.Selection
 	restorePreviewSelection bool
@@ -69,6 +70,7 @@ type application struct {
 	tabs           []*tab
 	active         *tab
 	revealTab      *tab
+	tabScroll      ui.ScrollState
 	drawing        drawing
 	status         string
 	busy           bool
@@ -182,7 +184,7 @@ func (a *application) hasDrafts() bool {
 func (a *application) add(data []byte, path string) {
 	d := newDocument(path, data)
 	a.drawing.configure(d)
-	t := &tab{doc: d, width: 50}
+	t := &tab{doc: d, width: 51.5}
 	d.source.OnInput = func(ev ui.InputEvent) bool {
 		return d.isMarkdown() && pasteImage(d, &d.source, ev)
 	}
@@ -323,17 +325,18 @@ func (a *application) view(c *ui.Context) {
 				return
 			}
 			tc := c.Key(t)
-			if t.isReading() && t.reading.find.open {
-				t.findBar(tc, style)
-			}
 			ui.Row(tc.Key("workspace")).Fill().MinHeight(0).Children(func() {
 				w, _ := c.Size()
 				w -= 2 * paperMargin
-				if a.outline && t.doc.isMarkdown() {
-					outline := outlineWidth(w)
-					t.outlineView(tc, style, outline)
-					ui.Box(tc).Width(10).Shrink(0)
-					w -= outline + 10
+				if t.doc.isMarkdown() {
+					width := float32(30)
+					if a.outline {
+						width = outlineWidth(w)
+					}
+					gap := min(float32(16), w*.025)
+					a.outlineView(tc, t, width)
+					ui.Box(tc).Width(gap).Shrink(0)
+					w -= width + gap
 				}
 				a.documentView(tc, t, style, w)
 			})
@@ -389,22 +392,26 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 	d.source.SoftWrap = !a.markdownNoWrap
 	d.source.LineHeight = a.prefs.lineHeight()
 	d.source.NoActiveLine = a.prefs.NoActiveLine
+	d.source.ExternalFindBar = d.isMarkdown()
 	d.source.LineNumbers = editor.LineNumbersOn
 	if a.prefs.NoLineNumbers {
 		d.source.LineNumbers = editor.LineNumbersOff
 	}
 	live := t.mode == mixedMode
+	d.source.ActiveLineTextWidth = d.isMarkdown() && !live
 	if live {
 		d.source.Theme = &style.liveSource
 		d.source.Font.Family = "system-ui"
-		d.source.Font.Size += 1.5
+		d.source.Font.Size += 1.5 * zoomLevels[a.zoom+normalZoom]
+		d.source.LineHeight *= 31.0 / (14.5 * sourceLineHeight)
 		d.source.LineNumbers = editor.LineNumbersOff
-		t.applyMixedSyntax()
+		t.applyMixedSyntax(a.editorFont())
 	} else if t.syntax.doc != nil && t.syntax.first >= 0 {
 		d.source.SetReplacements(nil)
+		d.source.SetLineStyles(nil)
 		t.syntax.first = -1
 	}
-	d.opts.Theme = style.readingTheme(a.zoom, previewWidth)
+	d.opts.Theme = style.readingTheme(a.zoom, previewWidth, split && d.source.FindOpen())
 	ui.Column(c.Key("document")).Fill().MinWidth(0).MinHeight(0).Children(func() {
 		if d.conflict {
 			ui.Row(c.Key("conflict")).FillWidth().Shrink(0).Background(style.ui.Warning.Alpha(.09)).
@@ -428,22 +435,28 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			}
 			sheet.Children(func() {
 				paperHead(page, title, sourceWidth, func() {
-					toolbarOption(page.Key("wrap"), "Wrap lines", "Wrap source lines", wrapIcon, true, !a.markdownNoWrap).
+					toolbarOption(page.Key("wrap"), "Wrap lines", "Wrap source lines", wrapIcon, true, !a.markdownNoWrap).Size(24, 24).
 						Role(ui.RoleToggleButton).OnClick(a.toggleMarkdownWrap)
-					toolButton(page.Key("find"), "Find", searchIcon, false).Width(28).Height(26).
+					findControl(page.Key("find"), "Find", searchIcon, false).
 						OnClick(func() { a.command(editor.Find) })
 				})
+				if d.source.ExternalFindBar && d.source.FindOpen() {
+					t.sourceFindBar(page, style, sourceWidth)
+				}
 				inset := min(22, sourceWidth*.065)
 				if live {
-					inset = min(30, sourceWidth*.1)
+					inset = min(8, sourceWidth*.04)
 				}
-				ui.Column(page).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Padding(1, inset, 4).Children(func() {
-					edit := editor.View(page.Key("source"), &d.source).Fill().Label(label).AutoFocus().Bind(&t.sourcePane)
+				ui.Column(page.Key("source-body")).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Padding(1, inset, 4).Children(func() {
+					edit := editor.View(page.Key("source"), &d.source).Fill().Label(label).Bind(&t.sourcePane)
+					if !d.source.FindOpen() {
+						edit.AutoFocus()
+					}
 					if t.focusSource {
-						edit.Focus()
 						t.focusSource = false
-						c.Invalidate()
-						return
+						if !d.source.FindOpen() {
+							edit.Focus()
+						}
 					}
 					if t.restoreY != nil {
 						if edit.Bounds().H > 0 {
@@ -461,6 +474,7 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			})
 		}
 		preview := func() {
+			t.prepareSplitFind()
 			scroll := &t.scroll
 			measure := float32(previewMeasure)
 			if split {
@@ -470,6 +484,10 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 				scroll.Y, t.reading.alignY = *y, nil
 			}
 			inset := previewInset(previewWidth)
+			topInset := float32(previewTopInset)
+			if split {
+				topInset = 6
+			}
 			d.opts.InlineImageWidth = max(1, min(previewWidth-2*inset, measure))
 			page := c.Key("preview-paper")
 			sheet := stylePaper(ui.Themed(page, &style.pageUI).Fill().MinHeight(0).MinWidth(0), style, style.paper)
@@ -478,17 +496,27 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			}
 			sheet.Children(func() {
 				paperHead(page, "Preview", previewWidth, func() {
-					ui.Text(page, fmt.Sprintf("%.0f%%", 100*zoomLevels[a.zoom+normalZoom])).
+					detail := fmt.Sprintf("%.0f%%", 100*zoomLevels[a.zoom+normalZoom])
+					if t.reading.splitFind.active {
+						detail = fmt.Sprintf("%d matches", t.reading.splitFind.count)
+						if t.reading.splitFind.count == 1 {
+							detail = "1 match"
+						}
+					}
+					ui.Text(page, detail).
 						FontSize(11).TextColor(style.pageUI.TextMuted)
 					if t.mode == previewMode {
-						toolButton(page.Key("find"), "Find", searchIcon, false).Width(28).Height(26).
+						findControl(page.Key("find"), "Find", searchIcon, false).
 							OnClick(func() { a.command(editor.Find) })
 					}
 				})
+				if t.isReading() && t.reading.find.open {
+					t.readingFindBar(page, style, previewWidth)
+				}
 				pane := ui.Scroll(page.Key("preview")).FillWidth().Grow(1).MinHeight(0).TrackScroll(scroll)
 				t.reading.previewViewport = pane.Bounds()
 				pane.Children(func() {
-					ui.Column(page).Padding(previewTopInset, inset, 36).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Column(page).Padding(topInset, inset, 36).FillWidth().AlignItems(ui.Center).Children(func() {
 						ui.Column(page).FillWidth().MinWidth(0).MaxWidth(measure).Children(func() {
 							if d.source.Buffer.Len() != 0 {
 								if t.mode == previewMode && t.reading.alignPreview {
@@ -499,6 +527,10 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 						})
 					})
 				})
+				if f := &t.reading.splitFind; f.active && f.count != len(f.visible) {
+					f.count = len(f.visible)
+					c.Invalidate()
+				}
 			})
 		}
 		switch t.mode {
@@ -551,12 +583,37 @@ func paperHead(c *ui.Context, label string, width float32, controls func()) {
 
 func (a *application) diffView(c *ui.Context, d *editor.DiffState, style *editorStyle) {
 	d.Theme, d.Font, d.LineHeight = &style.source, a.editorFont(), sourceLineHeight
+	d.RenderSeparator = nil
+	d.Indicators = editor.DiffBars
 	if d.Layout == editor.DiffSplit {
+		d.Indicators = editor.DiffNoIndicators
+		d.RenderSeparator = func(c *ui.Context, sep ui.Element, s *editor.DiffSeparator) {
+			if s.OriginalWidth() <= 0 || s.Lines == 0 {
+				editor.DefaultSeparator(c, sep, s)
+				return
+			}
+			sep.Row().Gap(paperGap).Children(func() {
+				editor.DefaultSeparator(c, ui.Box(c.Key("original")).FillHeight().Width(s.OriginalWidth()).Shrink(0), s)
+				editor.DefaultSeparator(c, ui.Box(c.Key("modified")).FillHeight().Grow(1).MinWidth(0), s)
+			})
+		}
 		d.SplitDecoration = &editor.DiffSplitDecoration{
 			Gap: paperGap, HeaderHeight: paperHeadHeight,
-			Pane: func(pane ui.Element) { stylePaper(pane, style, style.source.Background) },
+			FillerBackground: style.source.ActiveLine.Mix(style.source.Background, .46),
+			Pane:             func(pane ui.Element) { stylePaper(pane, style, style.source.Background) },
 			Header: func(c *ui.Context, side editor.DiffSide) {
-				paperHead(c, [...]string{"Original", "Modified"}[side], 300, nil)
+				paperHead(c, [...]string{"Original", "Modified"}[side], 300, func() {
+					buf := [...]*editor.Buffer{d.Old, d.New}[side]
+					count := 0
+					if buf.Len() != 0 {
+						count = buf.LineCount()
+					}
+					label := fmt.Sprintf("%d lines", count)
+					if count == 1 {
+						label = "1 line"
+					}
+					ui.Text(c, label).FontSize(11).TextColor(style.pageUI.TextMuted).SingleLine()
+				})
 			},
 		}
 		ui.Themed(c, &style.pageUI).Fill().MinHeight(0).Background(ui.Color{}).Children(func() {

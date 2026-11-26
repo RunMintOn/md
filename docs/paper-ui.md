@@ -46,6 +46,10 @@ JS
 
 默认「Mixed」按每个汉字 1.4 token、其余每四个字符 1 token 计算。「Chinese prose」将汉字系数调为 1.5，「Code」将其余字符的系数调为每 3.5 个字符 1 token。自定义值表示每字符 token 数。统计只在本机计算。
 
+## 组件对照
+
+「大纲与查找」画板用于核对大纲左侧箭头的两态、查找条占用的纸内空间、结果计数与高亮。分栏使用同一份源码查找结果，预览高亮并统计可映射到可见文字的命中。标签悬停、拖放与溢出逐态对照「标签状态」画板。Diff 按原始与修改后两张纸分别呈现行数和折叠提示。
+
 ## 默认应用
 
 设置窗口默认 660×520。28 个内容类型按用途分组，可折叠、搜索。每行给出当前应用与单项操作。设置成功且回读确认后，保存该类型和上一个应用的名字、路径。系统取消会保留已有记录。
@@ -54,13 +58,21 @@ JS
 
 ## 验收与安装
 
-`make test`、MyGo 编辑器与 Markdown 测试、`make app` 和应用签名检查均已通过。用下方命令重新导出同尺寸分栏、窄窗、深色和设置截图。
+本轮按组件对照 Open Artifact。大纲、查找、标签、Diff、正文和设置的画板、修前与修后截图汇总在 `.build/paper-audit/修前修后.md`。修前代码基线为 `96501d3`。本地截图与画板路径见本文「画板」一节，清理 `.build/` 前先另存需要保留的材料。
+
+`make test`、MyGo 编辑器与 Markdown 测试、独立测试包构建和签名检查均已通过。`BenchmarkDiffPaste` 在同机测两万行，每种情形各测三次，中位约 37/39 ms，分别对应另一侧为空和已有两万行。真实窗口的粘贴耗时待测。
+
+重新导出分栏、窄窗、深色和设置截图，或重建签名测试包：
 
 ```sh
-mkdir -p .build/paper-screens
-MD_EDITOR_SCREENSHOTS="$PWD/.build/paper-screens" make test
+mkdir -p .build/paper-audit/after
+MD_EDITOR_SCREENSHOTS="$PWD/.build/paper-audit/after" make test
+make app APP=.build/paper-audit/after/md.app
+codesign --verify --strict .build/paper-audit/after/md.app
 ```
 
-2026-11-26 同机对照 `e6364c6`。两万行 `BenchmarkDiffPaste` 离屏基准由约 56/33 ms 增至 70/43 ms，分别对应另一侧为空和已有两万行。真实窗口的粘贴耗时待测。
+### 下次验证与安装
 
-更新安装版时，先保存草稿并正常退出当前 md。运行 `make dogfood` 检查真实窗口的视图往返、保存及设置页，再按 [安装步骤](dogfood.md#安装)替换 `~/Applications/md.app`。本轮已构建 `dist/md.app`，本机安装版尚未替换。默认应用的系统确认和 Finder 关联也待真机验证。
+- 本轮测试包在 `.build/paper-audit/after/md.app`。收尾时 `dist/md.app` 和 `~/Applications/md.app` 都有运行实例，两处仍是上一版。
+- 下次有真窗口操作授权时，先确认草稿和临时 Diff 已妥善保存，再正常退出运行实例。按 [真窗口走查](dogfood.md#跑一遍)检查预览往返、保存及设置，并补验大纲开合、分栏查找和标签拖放。验证通过后按 [安装步骤](dogfood.md#安装)更新安装版。
+- 默认应用的系统确认与 Finder 关联仍需真机验证。Mixed 的行内代码底色、原生取色弹层与画板仍有视觉差异。

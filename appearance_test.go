@@ -51,6 +51,38 @@ func TestCompactToolbarAndOverflowTabs(t *testing.T) {
 	}
 }
 
+func TestDirtyTabShowsCloseOnHover(t *testing.T) {
+	a := &application{drawing: newDrawing()}
+	a.add(nil, "draft.md")
+	a.active.doc.source.Insert("draft")
+	view := ui.NewTester(a.view, 900, 520)
+	if _, ok := view.Find("Unsaved changes"); !ok {
+		t.Fatal("an idle dirty tab did not show its unsaved indicator")
+	}
+	box, _ := view.Find("Close draft.md")
+	view.Move(box.X+box.W/2, box.Y+box.H/2)
+	if _, ok := view.Find("Unsaved changes"); ok {
+		t.Fatal("the close control and dirty dot occupied the same slot")
+	}
+}
+
+func TestDragTabBeforeAnotherTab(t *testing.T) {
+	a := &application{drawing: newDrawing()}
+	for _, name := range []string{"first.md", "second.md", "third.md"} {
+		a.add(nil, name)
+	}
+	view := ui.NewTester(a.view, 900, 520)
+	first, _ := view.Find("first.md")
+	third, _ := view.Find("third.md")
+	view.Press(third.X+8, third.Y+8)
+	view.Move(first.X+8, first.Y+8)
+	view.Release(first.X+8, first.Y+8)
+	if a.tabs[0].name() != "third.md" || a.tabs[1].name() != "first.md" || a.tabs[2].name() != "second.md" {
+		t.Fatalf("dropping on the left reordered tabs incorrectly: %s, %s, %s",
+			a.tabs[0].name(), a.tabs[1].name(), a.tabs[2].name())
+	}
+}
+
 const sampleMarkdown = "# 工作区交接：项目与本机\n\n" +
 	"记录本周已经确认的工作区。路径均相对于 `~/20-dev/10-projects/`，分支以本机为准。\n\n" +
 	"先运行 `git status --short`，再检查远端地址和最近提交。详情见[交接清单](https://example.com/notes)。\n\n" +

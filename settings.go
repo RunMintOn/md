@@ -33,7 +33,7 @@ type preferences struct {
 }
 
 func (p preferences) lineHeight() float32 {
-	return [...]float32{sourceLineHeight, 1.35, 1.8}[p.LineHeight]
+	return [...]float32{sourceLineHeight, 1.35, 1.95}[p.LineHeight]
 }
 
 func (a *application) loadPreferences() {
@@ -99,8 +99,12 @@ func (a *application) settingsView(c *ui.Context) {
 	p := &a.prefs
 	desktop(c, style).Padding(12, 16, 16).Children(func() {
 		paperSheet(c, style, style.ui.Surface).Children(func() {
-			ui.Row(c).FillWidth().Shrink(0).Justify(ui.Center).Padding(12, 10).Children(func() {
-				ui.Segmented(c, &a.settingsPage, "General", "Editor", "Appearance", "Default Apps").Label("Settings page")
+			ui.Row(c.Key("settings-tabs")).FillWidth().Shrink(0).Gap(5).Padding(8, 16).
+				Role(ui.RoleTabList).Label("Settings page").FocusGroup(ui.Horizontal).Children(func() {
+				for i, name := range []string{"General", "Editor", "Appearance", "Default Apps"} {
+					viewOption(c.Key(i), name, name, nil, false, i == a.settingsPage).
+						Role(ui.RoleTab).OnClick(func() { a.settingsPage = i })
+				}
 			})
 			ui.Box(c).FillWidth().Height(1).Shrink(0).Background(style.divider)
 			page := c.Key(a.settingsPage)
@@ -126,7 +130,7 @@ func (a *application) settingsView(c *ui.Context) {
 
 func settingsRow(c *ui.Context, label string, content func()) {
 	ui.Row(c.Key(label)).MinHeight(28).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).Width(112).FontWeight(550)
+		ui.Text(c, label).Width(112).FontSize(12).TextColor(c.Theme().TextMuted)
 		content()
 	})
 }
@@ -142,30 +146,18 @@ func (a *application) generalSettings(c *ui.Context, p *preferences) {
 }
 
 func (a *application) appearanceSettings(c *ui.Context, p *preferences) {
-	settingsRow(c, "Appearance", func() {
-		if ui.Segmented(c, &p.Appearance, "System", "Light", "Dark").Label("Appearance").Changed() {
-			a.applyAppearance()
-			a.preferencesChanged()
-		}
-	})
-	settingsRow(c, "Dark mode paper", func() {
-		choice := 0
-		if p.BrightPaper {
-			choice = 1
-		}
-		if ui.Segmented(c, &choice, "Dark paper", "Light paper").Label("Paper in dark mode").Changed() {
-			p.BrightPaper = choice == 1
-			a.preferencesChanged()
-		}
-	})
 	settingsRow(c, "Theme color", func() {
 		current := p.paperColor()
 		color := current.rgb()
-		if ui.ColorWell(c.Key("custom"), &color).Label("Custom theme color").Changed() {
+		if ui.ColorWell(c.Key("custom"), &color, true).Label("Custom theme color").Changed() {
 			value := colorFromRGB(color, current.H)
 			p.ThemeColor = &value
 			a.preferencesChanged()
 		}
+		ui.Text(c, colorHex(color)).Font("monospace").FontSize(11).TextColor(c.Theme().TextMuted)
+	})
+	settingsRow(c, "Presets", func() {
+		current := p.paperColor()
 		ui.Row(c.Key("presets")).Gap(3).AlignItems(ui.Center).Children(func() {
 			for _, preset := range themePresets {
 				pick := quietButton(c.Key(preset.name), preset.name, false).Size(28, 28).
@@ -184,6 +176,22 @@ func (a *application) appearanceSettings(c *ui.Context, p *preferences) {
 			}
 		})
 	})
+	settingsRow(c, "Appearance", func() {
+		if ui.Segmented(c, &p.Appearance, "System", "Light", "Dark").Label("Appearance").Changed() {
+			a.applyAppearance()
+			a.preferencesChanged()
+		}
+	})
+	settingsRow(c, "Dark mode paper", func() {
+		choice := 0
+		if p.BrightPaper {
+			choice = 1
+		}
+		if ui.Segmented(c, &choice, "Dark paper", "Light paper").Label("Paper in dark mode").Changed() {
+			p.BrightPaper = choice == 1
+			a.preferencesChanged()
+		}
+	})
 }
 
 func (a *application) editorSettings(c *ui.Context, p *preferences) {
@@ -196,15 +204,24 @@ func (a *application) editorSettings(c *ui.Context, p *preferences) {
 			p.FontFamily = family
 			a.preferencesChanged()
 		}
+	})
+	settingsRow(c, "Font size", func() {
 		size := p.FontSize
 		if size == 0 {
 			size = float64(sourceFont.Size)
 		}
-		ui.Text(c, fmt.Sprintf("%.0f pt", size)).Width(35)
-		if ui.Stepper(c, &size, 9, 36, 1).Label("Editor font size").Changed() {
-			p.FontSize = size
-			a.preferencesChanged()
+		step := func(label, sign string, delta float64) {
+			quietButton(c.Key(label), label, size+delta < 9 || size+delta > 36).
+				Size(26, 26).Border(1, c.Theme().Border).Children(func() {
+				ui.Text(c, sign).FontSize(14)
+			}).OnClick(func() {
+				p.FontSize = size + delta
+				a.preferencesChanged()
+			})
 		}
+		step("Decrease editor font size", "−", -1)
+		ui.Text(c, fmt.Sprintf("%.0f pt", size)).Width(35).FontFeatures("tnum")
+		step("Increase editor font size", "+", 1)
 	})
 	settingsRow(c, "Line height", func() {
 		options := []string{"Tight", "Normal", "Loose"}
@@ -214,24 +231,25 @@ func (a *application) editorSettings(c *ui.Context, p *preferences) {
 			a.preferencesChanged()
 		}
 	})
-	settingsRow(c, "Editing", func() {
+	settingsRow(c, "Line wrapping", func() {
 		wrap := !a.markdownNoWrap
 		if ui.Checkbox(c, &wrap, "Wrap lines").Changed() {
 			a.toggleMarkdownWrap()
 		}
 	})
-	settingsRow(c, "Display", func() {
-		ui.Column(c).Gap(8).Children(func() {
-			lineNumbers, activeLine := !p.NoLineNumbers, !p.NoActiveLine
-			if ui.Checkbox(c, &lineNumbers, "Line numbers").Changed() {
-				p.NoLineNumbers = !lineNumbers
-				a.preferencesChanged()
-			}
-			if ui.Checkbox(c, &activeLine, "Highlight current line").Changed() {
-				p.NoActiveLine = !activeLine
-				a.preferencesChanged()
-			}
-		})
+	settingsRow(c, "Line numbering", func() {
+		lineNumbers := !p.NoLineNumbers
+		if ui.Checkbox(c, &lineNumbers, "Line numbers").Changed() {
+			p.NoLineNumbers = !lineNumbers
+			a.preferencesChanged()
+		}
+	})
+	settingsRow(c, "Current line", func() {
+		activeLine := !p.NoActiveLine
+		if ui.Checkbox(c, &activeLine, "Highlight current line").Changed() {
+			p.NoActiveLine = !activeLine
+			a.preferencesChanged()
+		}
 	})
 	settingsRow(c, "Text statistics", func() {
 		show := !p.HideStats

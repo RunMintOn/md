@@ -4,7 +4,7 @@ import shutil
 import stat
 import subprocess
 
-from mygo_views import patch_diff, patch_diff_panes, patch_inline_images, replace
+from mygo_views import patch_active_line, patch_color_well, patch_diff, patch_diff_panes, patch_inline_images, patch_paper_find, replace
 
 subprocess.run(["go", "mod", "download", "github.com/egoist/mygo"], check=True)
 module = pathlib.Path(subprocess.check_output(
@@ -100,6 +100,13 @@ replace(table,
 			grid.Border(1, th.TableBorder).Radius(th.em(0.3))
 		}""",
 )
+replace(table, """				if n > 0 {
+					rowEl.BorderWidth(1, 0, 0, 0).BorderColor(th.TableBorder)
+				}""", """				if th.TableRulesOnly {
+					rowEl.BorderWidth(0, 0, 1, 0).BorderColor(th.TableBorder)
+				} else if n > 0 {
+					rowEl.BorderWidth(1, 0, 0, 0).BorderColor(th.TableBorder)
+				}""")
 replace(table,
     """						box := ui.Column(c).Width(widths[k]).Padding(padY, padX).Role(role)
 						if k > 0 {
@@ -182,6 +189,9 @@ replace(target,
 patch_diff(local / "ui/editor")
 patch_diff_panes(local / "ui/editor")
 patch_inline_images(local / "ui/markdown")
+patch_paper_find(local / "ui/editor", local / "ui/markdown")
+patch_active_line(local / "ui/editor")
+patch_color_well(local / "ui")
 shutil.copyfile("go.mod", build / "editor.mod")
 shutil.copyfile("go.sum", build / "editor.sum")
 subprocess.run([

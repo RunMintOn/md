@@ -198,7 +198,7 @@ func TestNativeViewsAndEditableDiff(t *testing.T) {
 	click("New Diff")
 	diff := a.active.diff
 	diff.Old.Set("old line\n")
-	diff.New.Set("new line\n")
+	diff.New.Set("new line\nsecond line\n")
 	view.Frame()
 	box, ok := view.Find("Text comparison")
 	if !ok {
@@ -208,6 +208,9 @@ func TestNativeViewsAndEditableDiff(t *testing.T) {
 	modified, right := view.Find("MODIFIED")
 	if !left || !right || original.X >= modified.X {
 		t.Fatal("the two comparison papers are missing their headings")
+	}
+	if !view.HasText("2 lines") || !view.HasText("3 lines") {
+		t.Fatal("the two comparison papers did not show their own line counts")
 	}
 	view.ClickAt(box.X+135, original.Y+original.H+17)
 	view.Type("A")
