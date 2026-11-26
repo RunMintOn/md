@@ -40,6 +40,11 @@
 - `DecorateSpans` 用于查找高亮，`reading.go::highlightMatch` 跳过 `ObjectWidth != 0` 的 span，避免把行内对象切断。
 - Diff 的 `SplitDecoration` 只作用于分栏。修改间距时，侧栏布局、绘制宽度、手柄和键盘步进共用 `d.split.gap`。折叠行与查找控件的覆盖层以纸头底部为坐标原点。
 
+纸堆版新增的三个补丁都靠逐字节匹配，上游一改就报错退出，按报错给出的文件与匹配串重写即可：
+
+- **`markdown/theme.go` + `view.go`：`HeadingStyle.Font`**。结构体加字段；`defaultBlock` 的 Heading 分支在 `h.Font != ""` 时写 `s.font`。空字符串继承正文，现有主题不受影响。
+- **`markdown/theme.go` + `table.go`：`TableRulesOnly`**。去掉网格外框与竖线，列宽乘 `max(1, viewport/content)` 铺满正文列。视口宽度在 `scroll.Draw` 里比对，差超过 `0.25` 点才 `c.Invalidate()`，防每帧重绘。**先画一帧才知道视口宽度，首帧按 scale=1 布局**，截图与断言要等第二帧。
+- **`editor/diffview.go`：`DiffSplitDecoration`**。`Gap` 进 `widths`（`free := w - gap`）、`room` 与手柄宽度，`HeaderHeight` 从 `eds[i].layout` 的可用高度里减去，`Handle` 的 `Left` 用 `(grip-gap)/2` 补正。分隔行与查找栏放进 `Top(header)` 的 `Clip` 覆盖层，坐标仍相对文本视口。分栏纸的圆角、背景与标题由 `Pane` 和 `Header` 回调构建。
 Mixed 用上游 `State.SetReplacements` 收起选区外的标记，取代原 `SetSyntaxMasks` 补丁。替换随文本编辑移动，应用会在选区或文档改变时重新计算显示范围。
 
 不要在 `.build/mygo` 手改：每次 `make` 都会被脚本覆盖。也不要改 GOMODCACHE，`go test -overlay` 无法覆盖那里（Go 直接拒绝），复制 + modfile 是唯一可行方案。

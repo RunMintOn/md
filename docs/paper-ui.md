@@ -11,6 +11,22 @@
 
 修改画板或清理 `.build/` 之前，先复制设计源到目录外。
 
+取画板截图时，`127.0.0.1:4800` 的画布页面不按看板标题定位，也拿不到 iframe。直接读 `.dc.html`，去掉 `support.js` 后用 Playwright 的 `page.setContent` 渲染，再截 `.win`：
+
+```sh
+CLI="$(command -v playwright-cli)" node --input-type=module - <<'JS'
+import { createRequire } from 'node:module';
+import { realpathSync, readFileSync } from 'node:fs';
+const { chromium } = createRequire(realpathSync(process.env.CLI))('playwright');
+const page = await (await chromium.launch({ headless: true, channel: 'chrome' })).newPage({ viewport: { width: 1440, height: 900 } });
+await page.setContent(readFileSync('.build/artifacts/md-ui-directions/project/1a-split.dc.html', 'utf8').replace(/<script src="\.\/support\.js"><\/script>/, ''));
+await page.evaluate(async () => { await document.fonts.ready; });
+await page.locator('.win').screenshot({ path: '.build/paper-review/board-split.png' });
+JS
+```
+
+`.build/paper-screens`（`MD_EDITOR_SCREENSHOTS`）与 `.build/paper-review`（对照用的缩放截图）都是临时产物，不进版本库。
+
 ## 配色与构图
 
 纸张离窗口左右和底边 20 点，纸头高 34 点，纸头横向间距上限 24 点。每张纸有自己的圆角和投在桌面上的阴影。预览纸比源码纸亮一档，预览标题用衬线字。

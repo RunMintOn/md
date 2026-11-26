@@ -68,6 +68,9 @@
 - Default Apps 每行对应 `Info.plist` 的一个内容类型。点击单行按钮后调用 `NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`，再回读实际关联。使用显式声明的内容类型，避免 `.ts` 匹配到 MPEG 视频。
 - **应用菜单需自定义 `RoleAppMenu` 子菜单**才能插入 `Settings…`（`⌘,`）；直接写 `{Role: mygo.RoleAppMenu}` 无法扩展。
 - 窗口外观不随 `c.Theme().Dark` 自动变：统一由 `a.style(c)` 按 `prefs.Appearance` 决定，因为自定义 `NSApp.appearance` 后 MyGo 不再回写主题。
+- 页序常量 `generalPage`/`editorPage`/`appearancePage`/`defaultAppsPage` 就是 `settingsPage` 的 0–3，`dogfood.go` 与测试直接赋值，新增页时改常量而不是写数字。
+- `preferences` 的可选字段（`ThemeColor`、`BrightPaper`、`HideStats`、`TokenMode`、`TokenRate`、`LastDefault`）都带 `omitempty`，旧设置文件可平滑升级。`ThemeColor` 存 HSB 而非 hex，因为推导需要亮度。
+- `a.style` 按 `paperStyleKey{dark, bright, color}` 缓存 `editorStyle`，未命中才重建；改主题时不要绕过它直接 `newEditorStyle`。
 
 ## 应用图标与 Dock
 
@@ -92,10 +95,18 @@
 - `documentLanguage(path)`：`.html/.htm/.xhtml` 等走 HTML 语言与 `htmlSource` 主题，其余一律 Markdown。**坑：曾把 `.html` 当 Markdown 高亮，整行标签刷成同一块亮绿，用户评价「雷人」。** 保存后也要重新 `SetLanguage`（`document.save`）。
 - 预览里的代码块使用 `markdown.Theme.CodeColors = &source`，所以源码主题改动会同步到预览。
 
+## 纸面阴影与分栏裁剪
+
+- 单栏纸（源码、预览、Diff 合并）用 `stylePaper` 的 `ui.Element.Shadow`，阴影画在纸张自身。
+- **`ui.SplitPercent` 会 `Clip` 每个子面板，子面板上的阴影跨不出缝。** 分栏时两张纸改用 `NoShadow()`，阴影在 `splitPaper` 的共用桌面 `Draw` 里用 `paintPaperShadow`（底层 `Painter.Shadow`）按两侧宽度重画。
+- 分栏宽度用 `splitWidths` 夹住最小 35 点，常数与 `ui.SplitPercent`（`Space(10)`）一致，否则拖到极窄时两栏宽度和布局对不上。
+
 ## 验证与截图
 
 - 真实窗口：`make dogfood`，步骤、产物与断言见 `docs/dogfood.md`。截图改动互动或预览后优先跑这条。
 - 离屏视图：`appearance_test.go::TestEditorScreenshots` 覆盖空文档、分栏、窄窗、最小窗口、混合、预览、查找+大纲、Diff、HTML。`MD_EDITOR_SCREENSHOTS=$PWD/.build/x make test` 导出 PNG。
+- 导出目录不会自动建：先 `mkdir -p`，否则 `saveTestImage` 报 `no such file or directory`。`TestEditorScreenshots` 另有 `workspace-reference-size`（1440×900，对照画板用）。
+- Diff 分栏多了 34 点纸头，`Find("Text comparison")` 的外框从纸头开始，点文本行要加 `paperHeadHeight`。拖分隔线用 `Find("Divider")`。
 - `ui.Tester` 能力：`SetDark`、`SetScale`、`SetTitleBar`、`Find`（按 label）、`Click`、`Key`、`Press/Move/Release`（拖拽）、`DropFiles`、`HasText`、`Image`。
 - 缩放查看：`sips --resampleWidth 1000 in.png --out review.png`。
 - 从截图取色（本机无 ImageMagick、无 Python PIL）：
