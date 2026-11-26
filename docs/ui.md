@@ -2,6 +2,8 @@
 
 面向修改界面的 Agent。目标是接近 MarkEdit 的「安静、紧凑、精致」：文档是主角，工具栏退到后面。改动前先读本文件，再读 `appearance.go`、`toolbar.go`、`reading.go`、`workspace.go`。
 
+**本文描述的是已实现版本。下一版「纸堆」界面（悬浮纸、四套皮肤、可拖主题色、字数与 token、默认应用重做）已定稿但未落地，见 `docs/paper-ui.md`。两者冲突时以那份为准再回改这里。**
+
 ## 设计令牌（`appearance.go::newEditorStyle`）
 
 两套 `editorStyle` 在包初始化时构建：`lightEditorStyle`、`darkEditorStyle`。每个持有 `ui.Theme`、chrome/strip/paper/current 四个 surface 色、`editor.Theme`（源码与 HTML 各一份）、`markdown.Theme`（含按缩放级别和窄宽预乘的一族 `reading`）。

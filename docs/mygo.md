@@ -61,6 +61,7 @@ go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 - 菜单：`mygo.NewMenu` + `{Role: mygo.RoleOpenRecent}` 等 Role 自动带标签和快捷键。自定义 `Accelerator` 只在形如 `CmdOrCtrl+X`、单字符或具名键（Enter/Tab/Up/F11…）时被 darwin 后端识别，`Plus` 不是合法键名，用 `CmdOrCtrl+=`。
 - 手势与拖放：`ui.Drag(value)`、`ui.DragOver[T](el)`、`ui.Drop[T](el)` 做元素间拖拽（标签排序）。文件拖入用 `el.DroppedFiles()`、`el.FileDragOver()`；与内部拖拽的 `flagDraggable` 不冲突。
 - 自绘控件：`ui.ButtonBase`、`ui.CheckboxBase`、`ui.SwitchBase`、`ui.RadioBase`、`ui.TabsBase` 等「Base」不带外观，自带焦点、键盘、无障碍语义。`Selected(bool)` 会强制涂 accent 底色，想要「弱高亮」就用 `Checked(bool)` + 自设背景。
+- 颜色控件：`ui.ColorPicker(c, &color)` 是 AppKit 风格的取色面板（色相滑条 + 饱和度/明度方块 + hex 输入 + 常用色块），`ui.ColorWell(c, &color)` 是点击弹出它的色块。两者都自带焦点、方向键与无障碍语义，做主题色一类别自绘取色器。单值滑杆用 `ui.Slider(c, &v, lo, hi)`。
 - 主题：`c.SetTheme(&theme)` 改整窗（在 `ui.View` 函数开头调用）；`ui.Themed` 只对子树生效。`editor.DefaultTheme(*ui.Theme)`、`markdown.DefaultTheme(*ui.Theme)` 从窗口主题派生，改 `ui.Theme` 的 Surface/Border/Accent 会连带影响控件。
 - 编辑器：`editor.State` 的 `Theme`、`Font`、`SoftWrap`、`Placeholder`、`OnInput`、`FitContent`、`ScrollY/SetScrollY`、`LineTop`、`ScrollTo`、`Selection/SetSelections`、`Select`、`Insert`、`CursorPos`、`Run(Command)`。`Command` 含 `Find`、`FindNext`、`FindPrevious`、`FindReplace`。
 - 行内显示：`State.SetInlays([]Inlay)` 插入显示提示。`State.SetReplacements([]Replacement)` 用 `Text` 替换源码范围的显示内容，源码偏移、复制和撤销仍基于原内容。

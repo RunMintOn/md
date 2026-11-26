@@ -2,7 +2,7 @@
 
 独立 macOS Markdown 编辑器，MyGo 原生 UI。无 WebView、无 Node 运行时依赖。需求范围见 `SPEC.md`，使用说明见 `README.md`。
 
-- 改界面、控件、配色：先读 `docs/ui.md`（设计令牌、工具栏与标签栏规则、Mixed/预览/设置、已确认的产品决策）。
+- 改界面、控件、配色：先读 `docs/ui.md`（设计令牌、工具栏与标签栏规则、Mixed/预览/设置、已确认的产品决策）。下一版「纸堆」界面已定稿但未落地，动手前读 `docs/paper-ui.md`（悬浮纸、四套皮肤、可拖主题色、字数与 token、默认应用重做的决策与取值）。
 - 改 MyGo 相关代码、升级依赖、用到陌生 API：先读 `docs/mygo.md`（`prepare-mygo.py` 的补丁清单与失效条件、可用 API 事实、踩坑）。
 - 查看真实窗口或更新本机安装版时读 `docs/dogfood.md`。应用改动验证通过后，按其中的安装步骤更新 `~/Applications/md.app`。
 - 预览里图片、公式与查找高亮共用行内对象与 `DecorateSpans`，改其中一处先读 `docs/mygo.md` 的补丁适用条件；Diff 粘贴性能用 `BenchmarkDiffPaste` 复测。
