@@ -2,7 +2,7 @@
 
 独立 macOS Markdown 编辑器，MyGo 原生 UI。无 WebView、无 Node 运行时依赖。需求范围见 `SPEC.md`，使用说明见 `README.md`。
 
-- 改界面、控件、配色：先读 `docs/ui.md`（设计令牌、工具栏与标签栏规则、Mixed/预览/设置、已确认的产品决策）。下一版「纸堆」界面已定稿但未落地，动手前读 `docs/paper-ui.md`（悬浮纸、四套皮肤、可拖主题色、字数与 token、默认应用重做的决策与取值）。
+- 改界面、控件、配色：先读 `docs/ui.md`。对照画板或改纸面配色、统计和默认应用时，再读 `docs/paper-ui.md`。
 - 改 MyGo 相关代码、升级依赖、用到陌生 API：先读 `docs/mygo.md`（`prepare-mygo.py` 的补丁清单与失效条件、可用 API 事实、踩坑）。
 - 查看真实窗口或更新本机安装版时读 `docs/dogfood.md`。应用改动验证通过后，按其中的安装步骤更新 `~/Applications/md.app`。
 - 预览里图片、公式与查找高亮共用行内对象与 `DecorateSpans`，改其中一处先读 `docs/mygo.md` 的补丁适用条件；Diff 粘贴性能用 `BenchmarkDiffPaste` 复测。
@@ -54,7 +54,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 工作台（`workspace.go` / `toolbar.go` / `reading.go`）
 
-- 一行标题栏 + 常驻标签栏，然后才是文档。视图、换行、大纲等常用操作是直接按钮，不加下拉菜单。
+- 桌面顶行容纳窗口按钮、标签和视图切换。查找和换行在纸头。视觉取值见 `docs/ui.md`。
 - `tab.setMode` 是唯一视图入口，记录 `lastEdit`、阅读位置与选区以便预览往返。
 - 阅读模式的查找与大纲跳转基于 `readingState` 的 parser 索引，配 `Options.ObserveBlock` / `DecorateSpans` 回调定位与高亮，不切回源码。
 - 会话恢复写 `PathUserData/workspace.json`，记录已命名文档、标签顺序、视图、滚动、选区与缩放。偏好设置写 `PathUserData/settings.json`，两者都在 `PathUserData` 下。
@@ -63,10 +63,10 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 未验证（不要当成已通过）
 
-`make dogfood` 已在真实窗口跑通打开、编辑、Mixed、预览往返与保存（MyGo `v0.10.0`）。安装版能启动并显示原生窗口。Diff 粘贴性能只在离屏基准里测过（`BenchmarkDiffPaste`，两万行约 53–54 ms；另一侧已有两万行约 32 ms），真实窗口未计时。
+上一版已在真实窗口跑通打开、编辑、Mixed、预览往返与保存（MyGo `v0.10.0`）。纸堆版的离屏结果、Diff 粘贴基准和安装状态见 `docs/paper-ui.md`「验收与安装」。
 
 - 启动台图标已在本机安装版验证并刷新缓存；与其他 Dock 邻居的并排观感仍需人眼判断，见 `docs/dogfood.md`「安装版验证」。
-- `Default Apps` 已离屏验证只提交勾选的类型。系统确认及 Finder 双击是否按新关联打开，仍需在真实 macOS 会话验证。
+- `Default Apps` 已离屏验证逐项设置、取消后保留恢复记录和跨重启恢复。系统确认与 Finder 双击待真机验证。
 - Dock 跨桌面移动已接入 AppKit。仍需验证在另一普通桌面点击 Dock 后，原窗口会移到当前桌面并保留标签和草稿。
 - 系统保存/打开面板、Finder 双击与「打开方式」、真实剪贴板粘贴。
 - 真实 Finder 拖放、系统菜单快捷键在真实窗口里的触发、中文输入法、触控板滚动与大文件（MB 级）性能。

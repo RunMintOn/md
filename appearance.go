@@ -7,101 +7,167 @@ import (
 )
 
 const (
-	titleHeight      = 36
-	controlRadius    = 6
-	previewMeasure   = 940
-	previewTopInset  = 25
+	titleHeight      = 44
+	controlRadius    = 7
+	paperRadius      = 13
+	paperMargin      = 20
+	paperGap         = 18
+	paperHeadHeight  = 34
+	previewMeasure   = 680
+	previewTopInset  = 6
 	sourceLineHeight = 1.55
 )
 
-var sourceFont = ui.Font{Family: "monospace", Size: 14}
+var sourceFont = ui.Font{Family: "monospace", Size: 13}
+
+type paperStyleKey struct {
+	dark, bright bool
+	color        themeColor
+}
 
 type editorStyle struct {
-	ui                             ui.Theme
-	chrome, strip, paper, current  ui.Color
+	ui, pageUI, splitUI            ui.Theme
+	deskTop, deskBottom, shadow    ui.Color
+	paper, divider                 ui.Color
 	source, htmlSource, liveSource editor.Theme
-	markdown, compactMarkdown      markdown.Theme
 	reading                        [2][len(zoomLevels)]markdown.Theme
 }
 
-var (
-	lightEditorStyle = newEditorStyle(false)
-	darkEditorStyle  = newEditorStyle(true)
-)
-
-func newEditorStyle(dark bool) *editorStyle {
-	s := &editorStyle{}
+func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
+	const (
+		lightPaper = "#FDFCF9"
+		darkPaper  = "#17181B"
+	)
+	a, b := color.H, color.S
+	sat, light := min(b*.45, 40), 81+color.B*.11
+	main, muted := ui.Hex("#2B241B"), ui.Hex("#6E6353")
+	outline := ui.Hex("#94856C")
+	paper := ui.Hex(lightPaper)
+	s := &editorStyle{ui: *ui.LightTheme()}
 	if dark {
 		s.ui = *ui.DarkTheme()
-		s.ui.Background, s.paper = ui.Hex("#1e1e1e"), ui.Hex("#0d1117")
-		s.chrome, s.strip, s.current = ui.Hex("#28292b"), ui.Hex("#222325"), ui.Hex("#34363a")
-		s.ui.Surface, s.ui.SurfaceHover, s.ui.SurfacePressed = s.chrome, ui.Hex("#37393c"), ui.Hex("#45484d")
-		s.ui.Border, s.ui.Text, s.ui.TextMuted = ui.Hex("#373a3e"), ui.Hex("#e6e8ec"), ui.Hex("#a4a8b0")
-		s.ui.Accent = ui.Hex("#8ebaf3")
-	} else {
-		s.ui = *ui.LightTheme()
-		s.ui.Background, s.paper = ui.Hex("#f7f7f8"), ui.Hex("#ffffff")
-		s.chrome, s.strip, s.current = ui.Hex("#eeeff1"), ui.Hex("#e9eaed"), ui.Hex("#f8f8fa")
-		s.ui.Surface, s.ui.SurfaceHover, s.ui.SurfacePressed = s.chrome, ui.Hex("#e0e2e6"), ui.Hex("#d4d7de")
-		s.ui.Border, s.ui.Text, s.ui.TextMuted = ui.Hex("#d6d9df"), ui.Hex("#24282e"), ui.Hex("#616774")
-		s.ui.Accent = ui.Hex("#175ea9")
+		sat, light = min(b*.24, 18), 14+color.B*.13
+		main, muted = ui.Hex("#E9E7E2"), ui.Hex("#B0AEB0")
+		outline = ui.Hex("#8A85A0")
+		paper = ui.Hex(darkPaper)
 	}
+	s.deskTop, s.ui.Background, s.deskBottom = deskColors(color, dark, sat, light)
+	s.shadow = hsl(a, min(22, sat), 10)
+	s.ui.Surface = paper
+	s.ui.SurfaceHover, s.ui.SurfacePressed = paper.Mix(main, .06), paper.Mix(main, .11)
+	s.ui.Text = main
+	leastDesk := s.deskBottom
+	if dark {
+		leastDesk = s.deskTop
+	}
+	s.ui.TextMuted = legible(muted, main, leastDesk, 4.5)
+	s.ui.Border = legible(outline, main, s.ui.SurfacePressed, 3)
+	s.ui.Accent = paperAccent(color, dark, paper, main)
+	s.ui.AccentHover, s.ui.AccentPressed = s.ui.Accent.Mix(main, .12), s.ui.Accent.Mix(main, .22)
+	s.ui.AccentText = paper
+	s.ui.Focus = legible(s.ui.Accent, main, leastDesk, 3)
+	s.ui.Selection = s.ui.Accent.Alpha(.24)
 	s.ui.Spacing, s.ui.Radius = 3.5, controlRadius
-	s.source = *editor.DefaultTheme(&s.ui)
-	s.source.LineNumber = s.ui.TextMuted
-	s.source.ActiveLine = s.ui.Text.Alpha(.045)
-	if dark {
-		// Use the source colors sampled from the MarkEdit reference.
-		s.source.Text = ui.Hex("#d4d4d4")
-		s.source.LineNumber = ui.Hex("#838383")
-		s.source.ActiveLine = ui.Hex("#282828")
-		s.source.Tokens[editor.TokenHeading].Color = ui.Hex("#9ddcfe")
-		s.source.Tokens[editor.TokenLink].Color = ui.Hex("#6a9956")
-		s.source.Tokens[editor.TokenCode].Color = ui.Hex("#2aa198")
-		s.source.Tokens[editor.TokenPunctuation].Color = ui.Hex("#ce9178")
-	} else {
-		s.source.Tokens[editor.TokenHeading].Color = ui.Hex("#214e7a")
-		s.source.Tokens[editor.TokenLink].Color = ui.Hex("#40683c")
-		s.source.Tokens[editor.TokenCode].Color = ui.Hex("#266c63")
+	s.splitUI = s.ui
+	s.splitUI.Border = ui.Color{}
+
+	pageDark := dark && !brightPaper
+	s.pageUI = *ui.LightTheme()
+	paper, s.paper = ui.Hex(lightPaper), ui.Hex("#FFFEFB")
+	main, muted = ui.Hex("#2B241B"), ui.Hex("#78694F")
+	punct, comment, code, link := ui.Hex("#94683C"), ui.Hex("#7B6A4E"), ui.Hex("#6A5A41"), ui.Hex("#3F6B58")
+	current, codeBlock := hsl(a, min(sat*1.8, 45), 93), hsl(a, min(38, 13+sat), 94)
+	if pageDark {
+		s.pageUI = *ui.DarkTheme()
+		paper, s.paper = ui.Hex(darkPaper), ui.Hex("#191A1D")
+		main, muted = ui.Hex("#E9E7E2"), ui.Hex("#9A9899")
+		punct, comment, code, link = ui.Hex("#C7A584"), ui.Hex("#9A9384"), ui.Hex("#C9BFA8"), ui.Hex("#8EB4A2")
+		// Keep the tinted current line dark enough for all syntax colors.
+		current, codeBlock = hsl(a, sat*1.2, 23), hsl(a, min(18, 7+sat), 16)
 	}
+	inlineCode := codeBlock
+	if color == themePresets[0].color {
+		if pageDark {
+			current, codeBlock, inlineCode = ui.Hex("#393447"), ui.Hex("#2B2833"), ui.Hex("#322F3C")
+		} else {
+			current, codeBlock, inlineCode = ui.Hex("#F2EBDC"), ui.Hex("#F5EFE2"), ui.Hex("#F3ECDD")
+		}
+	}
+	s.pageUI.Background, s.pageUI.Text, s.pageUI.TextMuted = paper, main, muted
+	s.pageUI.Accent = paperAccent(color, pageDark, s.paper, main)
+	s.pageUI.Focus = s.pageUI.Accent
+	s.pageUI.Surface = paper
+	s.pageUI.SurfaceHover, s.pageUI.SurfacePressed = paper.Mix(main, .06), paper.Mix(main, .11)
+	s.pageUI.AccentHover, s.pageUI.AccentPressed = s.pageUI.Accent.Mix(main, .12), s.pageUI.Accent.Mix(main, .22)
+	s.pageUI.AccentText = paper
+	s.pageUI.Selection = s.pageUI.Accent.Alpha(.24)
+	s.pageUI.Spacing, s.pageUI.Radius = s.ui.Spacing, s.ui.Radius
+	s.divider = main.Alpha(.14)
+	s.pageUI.Border = legible(outline, main, s.pageUI.SurfacePressed, 3)
+	if dark && brightPaper {
+		s.pageUI.Border = legible(ui.Hex("#94856C"), main, s.pageUI.SurfacePressed, 3)
+	}
+	s.source = *editor.DefaultTheme(&s.pageUI)
+	s.source.LineNumber = muted
+	s.source.ActiveLine = current
+	s.source.Tokens[editor.TokenHeading].Color = main
+	s.source.Tokens[editor.TokenLink].Color = link
+	s.source.Tokens[editor.TokenCode].Color = code
+	s.source.Tokens[editor.TokenPunctuation].Color = punct
+	s.source.Tokens[editor.TokenComment].Color = comment
+	s.source.Tokens[editor.TokenFunction].Color = link
+	s.source.Tokens[editor.TokenKeyword].Color = punct
 	s.htmlSource = s.source
-	if dark {
+	if pageDark {
 		s.htmlSource.Tokens[editor.TokenTag].Color = ui.Hex("#4ec9b0")
 		s.htmlSource.Tokens[editor.TokenAttribute].Color = ui.Hex("#9ddcfe")
 		s.htmlSource.Tokens[editor.TokenString].Color = ui.Hex("#ce9178")
-		s.htmlSource.Tokens[editor.TokenPunctuation].Color = ui.Hex("#808080")
 		s.htmlSource.Tokens[editor.TokenOperator].Color = s.htmlSource.Text
 		s.htmlSource.Tokens[editor.TokenMeta] = editor.TokenStyle{Color: ui.Hex("#6a9956"), Italic: true}
 		s.htmlSource.Tokens[editor.TokenComment] = s.htmlSource.Tokens[editor.TokenMeta]
 	}
-	s.markdown = *markdown.DefaultTheme(&s.ui)
 	s.liveSource = s.source
-	s.liveSource.Background = s.paper
 	for _, k := range []editor.TokenKind{editor.TokenHeading, editor.TokenStrong, editor.TokenEmphasis} {
 		s.liveSource.Tokens[k] = editor.TokenStyle{
 			Color: s.source.Text, Bold: k != editor.TokenEmphasis, Italic: k == editor.TokenEmphasis,
 		}
 	}
-	s.markdown.FontSize = 16
-	s.markdown.LineHeight = 1.5
-	s.markdown.BlockSpacing = 1
-	s.markdown.Headings[0] = markdown.HeadingStyle{Size: 1.95, Weight: 720, Top: 1.35, Bottom: .66, Rule: true}
-	s.markdown.Headings[1] = markdown.HeadingStyle{Size: 1.47, Weight: 650, Top: 1.25, Bottom: .56, Rule: true}
-	s.markdown.CodeBlockRadius = controlRadius
-	s.markdown.CodeColors = &s.source
-	s.markdown.QuoteBarWidth = 1
-	s.markdown.TableCellPadding = [2]float32{.60, .36}
-	s.markdown.TableMaxColumn = 18
-	s.compactMarkdown = s.markdown
-	s.compactMarkdown.TableCellPadding[0] = .36
-	s.compactMarkdown.TableMaxColumn = 4.25
+	prose := *markdown.DefaultTheme(&s.pageUI)
+	prose.FontSize, prose.LineHeight, prose.BlockSpacing = 16, 1.65, .95
+	const serif = "Iowan Old Style, Songti SC, Georgia, serif"
+	prose.Headings[0] = markdown.HeadingStyle{Font: serif, Size: 2.22, Weight: 600, Top: 1.35, Bottom: .85}
+	prose.Headings[1] = markdown.HeadingStyle{Font: serif, Size: 1.43, Weight: 600, Top: 1.45, Bottom: .68}
+	for i := 2; i < len(prose.Headings); i++ {
+		prose.Headings[i].Font = serif
+	}
+	prose.Code, prose.CodeBackground = code, inlineCode
+	if color == themePresets[0].color {
+		prose.Link = link
+	}
+	prose.CodeBlockBackground, prose.CodeBlockBorder = codeBlock, codeBlock
+	prose.CodeBlockRadius, prose.CodeColors = controlRadius, &s.source
+	prose.QuoteBarWidth, prose.QuoteBar, prose.Rule = 1, s.divider, s.divider
+	prose.TableBorder, prose.TableHeader = s.divider, s.paper
+	prose.TableRulesOnly = true
+	prose.TableCellPadding, prose.TableMaxColumn = [2]float32{.60, .36}, 18
+	compact := prose
+	compact.Headings[0].Size = 1.78
+	compact.TableCellPadding[0], compact.TableMaxColumn = .30, 4.15
 	for i, scale := range zoomLevels {
-		s.reading[0][i], s.reading[1][i] = s.markdown, s.compactMarkdown
+		s.reading[0][i], s.reading[1][i] = prose, compact
 		s.reading[0][i].FontSize *= scale
 		s.reading[1][i].FontSize *= scale
 		s.reading[1][i].TableMaxColumn /= scale
 	}
 	return s
+}
+
+func paperAccent(c themeColor, dark bool, paper, ink ui.Color) ui.Color {
+	s, l := max(28, c.S*.55), 32.0
+	if dark {
+		s, l = max(36, c.S*.7), 73
+	}
+	return legible(hsl(c.H, s, l), ink, paper, 4.5)
 }
 
 func (s *editorStyle) sourceTheme(lang *editor.Language) *editor.Theme {
@@ -119,13 +185,37 @@ func (s *editorStyle) readingTheme(zoom int, width float32) *markdown.Theme {
 	return &s.reading[compact][zoom+normalZoom]
 }
 
-func readingWidth(w float32, t *tab) float32 {
-	if t.mode == splitMode {
-		w = max(35, (w-1)*(100-t.width)/100)
-	}
-	return w
+func splitWidths(w, share float32) (left, right float32) {
+	const minPane = 35 // SplitPercent uses 10 times the theme spacing.
+	left = min(max((w-1)*share/100, minPane), w-1-minPane)
+	return left - paperGap/2, w - 1 - left - paperGap/2
 }
 
 func previewInset(width float32) float32 {
-	return min(25, max(12, width*.05))
+	return min(32, max(12, width*.055))
+}
+
+func desktop(c *ui.Context, style *editorStyle) ui.Element {
+	return ui.Column(c).Fill().Background(style.ui.Background).
+		RadialGradient(ui.RadialGradient{
+			Center: ui.Point{X: .22, Y: .04},
+			Stops: []ui.GradientStop{
+				{Color: style.deskTop, At: 0}, {Color: style.ui.Background, At: .66}, {Color: style.deskBottom, At: 1},
+			},
+		})
+}
+
+func paperSheet(c *ui.Context, style *editorStyle, color ui.Color) ui.Element {
+	return stylePaper(ui.Column(c).Fill().MinWidth(0).MinHeight(0), style, color)
+}
+
+func stylePaper(e ui.Element, style *editorStyle, color ui.Color) ui.Element {
+	return e.Background(color).Radius(paperRadius).Clip().
+		Shadow(0, 1, 3, 0, style.shadow.Alpha(.15)).
+		Shadow(0, 12, 26, -9, style.shadow.Alpha(.32))
+}
+
+func paintPaperShadow(p *ui.Painter, r ui.Rect, shadow ui.Color) {
+	p.Shadow(r, paperRadius, 0, 1, 3, 0, shadow.Alpha(.15))
+	p.Shadow(r, paperRadius, 0, 12, 26, -9, shadow.Alpha(.32))
 }

@@ -15,7 +15,7 @@ const doc = mathjax.document("", {
   OutputJax: new SVG({ fontCache: "none" }),
 });
 
-globalThis.renderMath = (source, display) => {
+globalThis.renderMath = (source, display, ink) => {
   const svg = adaptor.firstChild(doc.convert(source, { display }));
   const height = parseFloat(adaptor.getAttribute(svg, "height"));
   const depth = -(parseFloat(adaptor.getAttribute(svg, "style")?.match(/vertical-align:\s*([-\d.]+)/)?.[1]) || 0);
@@ -23,5 +23,6 @@ globalThis.renderMath = (source, display) => {
   adaptor.setAttribute(svg, "width", String(width * 12));
   adaptor.setAttribute(svg, "height", String(height * 12));
   adaptor.removeAttribute(svg, "style");
-  return JSON.stringify([adaptor.outerHTML(svg), width, height, depth]);
+  const markup = adaptor.outerHTML(svg).replace(/(["'])currentColor\1/g, `$1${ink}$1`);
+  return JSON.stringify([markup, width, height, depth]);
 };

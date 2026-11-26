@@ -16,22 +16,26 @@ char *mdDocumentTypes(const char *plist, size_t length) {
     }
 }
 
-char *mdDefaultApp(const char *identifier, int *isMD) {
+char *mdDefaultApp(const char *identifier, int *isMD, char **path) {
     @autoreleasepool {
         UTType *type = [UTType typeWithIdentifier:[NSString stringWithUTF8String:identifier]];
         if (!type) return NULL;
         NSURL *url = [NSWorkspace.sharedWorkspace URLForApplicationToOpenContentType:type];
         if (!url) return NULL;
-        *isMD = [url.URLByResolvingSymlinksInPath.path isEqualToString:NSBundle.mainBundle.bundleURL.URLByResolvingSymlinksInPath.path];
+        NSString *resolved = url.URLByResolvingSymlinksInPath.path;
+        *path = strdup(resolved.fileSystemRepresentation);
+        *isMD = [resolved isEqualToString:NSBundle.mainBundle.bundleURL.URLByResolvingSymlinksInPath.path];
         NSString *name = [NSFileManager.defaultManager displayNameAtPath:url.path];
         if ([name.pathExtension.lowercaseString isEqualToString:@"app"]) name = name.stringByDeletingPathExtension;
         return strdup(name.UTF8String);
     }
 }
 
-void mdSetDefaultApp(const char *identifier, uintptr_t callback) {
+void mdSetDefaultApp(const char *identifier, const char *path, uintptr_t callback) {
     @autoreleasepool {
-        NSBundle *bundle = NSBundle.mainBundle;
+        NSBundle *bundle = *path
+            ? [NSBundle bundleWithPath:[NSFileManager.defaultManager stringWithFileSystemRepresentation:path length:strlen(path)]]
+            : NSBundle.mainBundle;
         UTType *type = [UTType typeWithIdentifier:[NSString stringWithUTF8String:identifier]];
         if (!type || !bundle.bundleIdentifier) {
             dispatch_async(dispatch_get_main_queue(), ^{

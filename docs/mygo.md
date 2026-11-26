@@ -18,6 +18,8 @@
 | `ui/markdown/view.go` | `Options.ObserveBlock`、`Options.DecorateSpans` 两个回调 + 调用点 | 阅读模式跳转定位、搜索高亮 |
 | `ui/markdown/code.go` | 代码块按 chunk 应用 `DecorateSpans` | 高亮能落进代码块 |
 | `ui/markdown/image.go`、`spans.go`、`view.go`、`table.go`、`copy.go` | 段落内的图片复用行内对象和异步图片缓存 | 在同一段落中显示文字和图片 |
+| `ui/markdown/theme.go`、`view.go`、`table.go` | 可选的标题字体和横线表格 | 预览正文仍用系统字体，标题用衬线 |
+| `ui/editor/diffview.go` | 可选的分栏纸头和间距 | 共用 Diff 滚动、编辑和拖动手柄，纸头独立于滚动视口 |
 
 所有补丁都经 `replace()` 校验匹配次数，**匹配串必须和上游源码逐字节一致**，命中数不为 1 会直接报错退出。
 
@@ -36,6 +38,7 @@
 - `wrapLinesNow` 依赖 `view.heights.wraps.known` 与 `text.EachLine`。纯文本批量测量换行，带样式、替换、行内提示或制表符的行走上游 `wrapLineNow`。`canBreak` 和 `isWordRune` 对 ASCII 使用等价的快速判断，保留上游 Unicode 换行规则。
 - 行内图片复用 `copy.go` 里原本给行内公式用的对象机制。`Options.InlineImageWidth` 由 `main.go` 按分栏宽度传入，0 表示窗口宽度。窄列（引用、列表、表格单元格）在 `inlineImageWidth` 里收缩。段落缓存键里包含宽度和等待图片的加载状态，图片加载完成后自动重建。
 - `DecorateSpans` 用于查找高亮，`reading.go::highlightMatch` 跳过 `ObjectWidth != 0` 的 span，避免把行内对象切断。
+- Diff 的 `SplitDecoration` 只作用于分栏。修改间距时，侧栏布局、绘制宽度、手柄和键盘步进共用 `d.split.gap`。折叠行与查找控件的覆盖层以纸头底部为坐标原点。
 
 Mixed 用上游 `State.SetReplacements` 收起选区外的标记，取代原 `SetSyntaxMasks` 补丁。替换随文本编辑移动，应用会在选区或文档改变时重新计算显示范围。
 

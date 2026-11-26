@@ -83,49 +83,84 @@ func toolbarOption(c *ui.Context, label, tip string, icon *ui.SVG, compact, sele
 func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 	bar := c.TitleBar()
 	w, _ := c.Size()
-	compact := w < 800
+	compact := w < 760
+	left, right := bar.Left+12, bar.Right+paperMargin
 	ui.Row(c.Key("toolbar")).FillWidth().Height(max(titleHeight, bar.Height)).Shrink(0).
-		Background(style.chrome).AlignItems(ui.Center).Gap(toolbarGap).Padding(0, bar.Right+12, 0, bar.Left+14).
+		AlignItems(ui.Center).Gap(4).Padding(0, right, 0, left).
 		DragWindow().Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Padding(0, 16, 0, 0).Children(func() {
-			ui.Text(c, t.name()).FontSize(14).FontWeight(640).SingleLine().MinWidth(0).Tooltip(t.name())
-		})
+		// Leave room for Open, Save/Find, and the gaps around the tab group.
+		reserve := float32(68)
+		if t.doc == nil {
+			reserve += optionWidth(c, "Split", compact) + optionWidth(c, "Unified", compact) + 72
+		} else if t.doc.isMarkdown() {
+			for _, mode := range markdownModes {
+				reserve += optionWidth(c, mode.label, compact)
+			}
+			reserve += 38
+		}
+		a.tabStrip(c, style, w-left-right-reserve, compact)
+		ui.Box(c).Grow(1).MinWidth(0)
 		if t.doc != nil && t.doc.isMarkdown() {
-			toolbarOption(c.Key("outline"), "Outline", "Outline", outlineIcon, true, a.outline).
-				Role(ui.RoleToggleButton).OnClick(a.toggleOutline)
 			ui.Row(c.Key("modes")).Role(ui.RoleRadioGroup).Label("Markdown view").
-				AlignItems(ui.Center).Shrink(0).Gap(4).Children(func() {
+				AlignItems(ui.Center).Shrink(0).Gap(2).Children(func() {
 				for i, option := range markdownModes {
-					toolbarOption(c.Key(i), option.label, option.label+" (⌘"+string(rune('1'+i))+")", option.icon, compact, t.mode == i).
-						Role(ui.RoleRadio).OnClick(func() { t.setMode(i) })
+					viewOption(c.Key(i), option.label, option.label+" (⌘"+string(rune('1'+i))+")", option.icon, compact, t.mode == i).
+						OnClick(func() { t.setMode(i) })
 				}
 			})
+			toolbarOption(c.Key("outline"), "Outline", "Outline", outlineIcon, true, a.outline).
+				Role(ui.RoleToggleButton).OnClick(a.toggleOutline)
 		}
-		if t.doc != nil {
-			toolbarOption(c.Key("wrap"), "Wrap lines", "Wrap source lines", wrapIcon, true, !a.markdownNoWrap).
-				Role(ui.RoleToggleButton).OnClick(a.toggleMarkdownWrap)
-		} else {
+		if t.doc == nil {
 			a.diffToolbar(c, t.diff, compact)
-		}
-		toolButton(c.Key("find"), "Find", searchIcon, false).Height(26).
-			OnClick(func() { a.command(editor.Find) })
-		ui.Box(c).Size(1, 16).Shrink(0).Background(style.ui.Border)
-		if t.doc != nil {
-			toolButton(c.Key("save"), "Save", saveIcon, a.busy).Height(26).
+			toolButton(c.Key("find"), "Find", searchIcon, false).Width(28).Height(28).
+				OnClick(func() { a.command(editor.Find) })
+		} else {
+			toolButton(c.Key("save"), "Save", saveIcon, a.busy).Width(28).Height(28).
 				OnClick(func() { a.requestSave(t, false) })
 		}
-		toolButton(c.Key("open"), "Open…", openIcon, a.busy).Height(26).OnClick(a.pick)
+		toolButton(c.Key("open"), "Open…", openIcon, a.busy).Width(28).Height(28).OnClick(a.pick)
 	})
-	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(style.ui.Border)
+}
+
+func viewOption(c *ui.Context, label, tip string, icon *ui.SVG, compact, active bool) ui.Element {
+	btn := quietButton(c, label, false).Role(ui.RoleRadio).Checked(active).Tooltip(tip).
+		Height(30).Width(optionWidth(c, label, compact)).Shrink(0).Justify(ui.Center)
+	if active {
+		btn.TextColor(c.Theme().Text)
+	}
+	btn.Children(func() {
+		if compact {
+			ui.Icon(c, icon).Size(16, 16)
+		} else {
+			weight := 450
+			if active {
+				weight = 650
+			}
+			ui.Text(c, label).FontSize(12).FontWeight(weight)
+		}
+		if active {
+			ui.Box(c).Absolute().Left(7).Right(7).Bottom(3).Height(1).Background(c.Theme().Text)
+		}
+	})
+	return btn
+}
+
+func optionWidth(c *ui.Context, label string, compact bool) float32 {
+	if compact {
+		return 30
+	}
+	w, _ := c.MeasureText(0, ui.Span{Text: label, Size: 12, Weight: 650})
+	return w + 17
 }
 
 func (a *application) diffToolbar(c *ui.Context, d *editor.DiffState, compact bool) {
 	ui.Row(c.Key("diff-layout")).Role(ui.RoleRadioGroup).Label("Diff layout").
 		AlignItems(ui.Center).Shrink(0).Gap(4).Children(func() {
-		toolbarOption(c.Key("split"), "Split", "Split diff", splitIcon, compact, d.Layout == editor.DiffSplit).
-			Role(ui.RoleRadio).OnClick(func() { d.Layout = editor.DiffSplit })
-		toolbarOption(c.Key("unified"), "Unified", "Unified diff", unifiedIcon, compact, d.Layout == editor.DiffUnified).
-			Role(ui.RoleRadio).OnClick(func() { d.Layout = editor.DiffUnified })
+		viewOption(c.Key("split"), "Split", "Split diff", splitIcon, compact, d.Layout == editor.DiffSplit).
+			OnClick(func() { d.Layout = editor.DiffSplit })
+		viewOption(c.Key("unified"), "Unified", "Unified diff", unifiedIcon, compact, d.Layout == editor.DiffUnified).
+			OnClick(func() { d.Layout = editor.DiffUnified })
 	})
 	toolbarOption(c.Key("fold"), "Fold unchanged", "Fold unchanged", foldIcon, true, !d.ExpandUnchanged).
 		Role(ui.RoleToggleButton).OnClick(func() { d.ExpandUnchanged = !d.ExpandUnchanged })
@@ -133,15 +168,33 @@ func (a *application) diffToolbar(c *ui.Context, d *editor.DiffState, compact bo
 		Role(ui.RoleToggleButton).OnClick(func() { d.Wrap = !d.Wrap })
 }
 
-func draftDot(c *ui.Context, style *editorStyle) {
-	ui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(style.ui.TextMuted).Label("Unsaved changes")
+func draftDot(c *ui.Context, ink ui.Color) {
+	ui.Box(c).Size(5, 5).Shrink(0).Radius(3).Background(ink).Label("Unsaved changes")
 }
 
-func (a *application) tabStrip(c *ui.Context, style *editorStyle) {
-	const maxTabWidth = 214
-	ui.Row(c.Key("tab-strip")).FillWidth().Height(36).Shrink(0).AlignItems(ui.Center).Background(style.strip).Children(func() {
-		ui.ScrollHorizontal(c.Key("tabs")).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			ui.Row(c).Role(ui.RoleTabList).FillHeight().Padding(4, 10).AlignItems(ui.Center).Gap(3).Children(func() {
+func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, compact bool) {
+	actions := float32(65)
+	if !compact {
+		actions = 92
+	}
+	maxTabWidth := min(214, max(68, room-actions-6))
+	used := float32(6)
+	for _, t := range a.tabs {
+		text, _ := c.MeasureText(0, ui.Span{Text: t.name(), Size: 12, Weight: 600})
+		dot := float32(0)
+		if t.dirty() {
+			dot = 12
+		}
+		used += min(maxTabWidth, text+43+dot) + 4
+	}
+	overflow := len(a.tabs) > 1 && used > room-actions
+	if overflow {
+		actions += 28
+		maxTabWidth = min(214, max(68, room-actions-6))
+	}
+	ui.Row(c.Key("tab-strip")).Shrink(0).Height(34).AlignItems(ui.Center).Gap(3).Children(func() {
+		ui.ScrollHorizontal(c.Key("tabs")).Width(min(used, max(68, room-actions))).FillHeight().Children(func() {
+			ui.Row(c).Role(ui.RoleTabList).FillHeight().Padding(2, 3).AlignItems(ui.Center).Gap(4).Children(func() {
 				for _, t := range a.tabs {
 					tabView := a.tabButton(c.Key(t), t, style, maxTabWidth)
 					if a.revealTab == t {
@@ -151,9 +204,8 @@ func (a *application) tabStrip(c *ui.Context, style *editorStyle) {
 				}
 			})
 		})
-		w, _ := c.Size()
-		if float32(len(a.tabs))*(maxTabWidth+3)+115 > w {
-			toolButton(c.Key("tab-list"), "Open tabs", chevronIcon, false).Width(28).
+		if overflow {
+			toolButton(c.Key("tab-list"), "Open tabs", chevronIcon, false).Width(25).Height(28).
 				Menu(func(m *ui.Menu) {
 					for _, t := range a.tabs {
 						label := t.name()
@@ -166,28 +218,30 @@ func (a *application) tabStrip(c *ui.Context, style *editorStyle) {
 					}
 				})
 		}
-		ui.Row(c).Shrink(0).Gap(toolbarGap).AlignItems(ui.Center).Padding(0, 8, 0, 3).Children(func() {
-			ui.Box(c).Size(1, 16).Shrink(0).Background(style.ui.Border)
-			toolButton(c.Key("new"), "New Markdown", plusIcon, false).Width(30).
+		ui.Row(c).Shrink(0).Gap(2).AlignItems(ui.Center).Padding(0, 4, 0, 0).Children(func() {
+			toolButton(c.Key("new"), "New Markdown", plusIcon, false).Width(27).Height(28).
 				Tooltip("New Markdown (⌘T)").OnClick(func() { a.add(nil, "") })
 			diff := quietButton(c.Key("diff"), "New Diff", false).Padding(0, 7).Gap(5).
+				Height(28).
 				Tooltip("New Diff (⌘⇧T)")
 			diff.Children(func() {
-				ui.Icon(c, diffIcon).Size(17, 17)
-				ui.Text(c, "Diff").FontSize(12)
+				ui.Icon(c, diffIcon).Size(15, 15)
+				if !compact {
+					ui.Text(c, "Diff").FontSize(12)
+				}
 			})
 			diff.OnClick(a.newDiff)
 		})
 	})
-	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(style.ui.Border)
 }
 
 func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, maxWidth float32) ui.Element {
 	active, dirty := t == a.active, t.dirty()
 	region := ui.Row(c).AlignItems(ui.Center).MaxWidth(maxWidth).Shrink(0).
-		Height(28).Padding(0, 2, 0, 0).Radius(controlRadius)
+		Height(27).Padding(0, 2, 0, 0).Radius(controlRadius)
 	if active {
-		region.Background(style.current)
+		region.Background(style.ui.Surface).
+			Shadow(0, 1, 3, 0, style.shadow.Alpha(.19))
 	}
 	if dragged, over := ui.DragOver[*tab](region); over && dragged != t {
 		region.Background(style.ui.SurfacePressed)
@@ -212,7 +266,7 @@ func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, maxWi
 		selectTab.Children(func() {
 			ui.Text(c, t.name()).SingleLine().MinWidth(0).FontSize(12).FontWeight(weight).TextColor(ink)
 			if dirty {
-				draftDot(c, style)
+				draftDot(c, ink)
 			}
 		})
 		selectTab.OnClick(func() {

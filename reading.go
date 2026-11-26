@@ -231,8 +231,8 @@ func (t *tab) findBar(c *ui.Context, style *editorStyle) {
 	r := &t.reading
 	f := &r.find
 	r.matchColor = style.ui.Warning.Alpha(.35)
-	ui.Row(c.Key("find-bar")).FillWidth().Shrink(0).Height(39).Padding(0, 10).Gap(5).
-		AlignItems(ui.Center).Background(style.strip).Children(func() {
+	ui.Row(c.Key("find-bar")).FillWidth().Shrink(0).Height(42).Padding(0, 10, 4, 10).Gap(5).
+		AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Grow(1).MinWidth(0)
 		input := ui.TextInput(c, &f.query).Label("Find in document").Placeholder("Find in document").
 			Width(232).MinWidth(0).Shrink(1).FontSize(13).
@@ -273,7 +273,6 @@ func (t *tab) findBar(c *ui.Context, style *editorStyle) {
 			c.Invalidate()
 		}
 	})
-	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(style.ui.Border)
 }
 
 func (a *application) outlineWidth(window float32) float32 {
@@ -287,15 +286,16 @@ func outlineWidth(window float32) float32 { return min(208, max(146, window*.235
 
 func (t *tab) outlineView(c *ui.Context, style *editorStyle, width float32) {
 	t.readingIndex()
-	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Background(style.strip).
-		BorderWidth(0, 1, 0, 0).BorderColor(style.ui.Border).Children(func() {
+	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Background(style.ui.Surface).
+		Radius(paperRadius).Clip().Children(func() {
+		paperHead(c, "Outline", width, nil)
 		ui.Scroll(c).Fill().Children(func() {
 			ui.Column(c).FillWidth().Padding(7, 5, 10).Children(func() {
 				for _, h := range t.reading.headings {
 					item := quietButton(c.Key(h.offset), h.label, false).FillWidth().MinWidth(0).
 						Height(28).Justify(ui.Start).Padding(0, 6, 0, 7+float32(h.level-1)*9)
 					if t.reading.outlineAt == h.offset+1 {
-						item.Background(style.current).TextColor(style.ui.Text)
+						item.Background(style.ui.SurfacePressed).TextColor(style.ui.Text)
 					}
 					item.Children(func() {
 						ui.Text(c, h.label).FontSize(12).MinWidth(0).SingleLine()

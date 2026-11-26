@@ -140,6 +140,86 @@ func (v *view) wrapLinesNow(from, to int) {
 }""")
 
 
+def patch_diff_panes(editor):
+    view = editor / "diffview.go"
+    replace(view, "type DiffState struct {", """// DiffSplitDecoration adds room for the paper between and above the editors.
+type DiffSplitDecoration struct {
+	Gap, HeaderHeight float32
+	Pane func(ui.Element)
+	Header func(*ui.Context, DiffSide)
+}
+
+type DiffState struct {
+	SplitDecoration *DiffSplitDecoration""")
+    replace(view, """	// The old text on the left, as code reads left to right.
+	row := ui.Row(c).Direction(ui.LeftToRight).Clip()
+	row.Draw(func(p *ui.Painter, r ui.Rect) {""", """	// The old text on the left, as code reads left to right.
+	decoration := d.SplitDecoration
+	var header float32
+	d.split.gap = 1
+	row := ui.Row(c).Direction(ui.LeftToRight)
+	if decoration == nil {
+		row.Clip()
+	} else {
+		header = max(0, decoration.HeaderHeight)
+		d.split.gap = max(1, decoration.Gap)
+	}
+	row.Draw(func(p *ui.Painter, r ui.Rect) {""")
+    replace(view, "d.eds[i].layout(w[i], r.H, p.Scale())",
+        "d.eds[i].layout(w[i], max(0, r.H-header), p.Scale())", count=2)
+    replace(view, """			sides[i] = d.eds[i].build(c, b, o).Basis(0).FillHeight()
+			if i == 0 {
+				div = ui.Box(c).Key("diff divider").Width(1).Shrink(0).FillHeight()
+			}""", """			if decoration == nil {
+				sides[i] = d.eds[i].build(c, b, o).Basis(0).FillHeight()
+			} else {
+				pane := ui.Column(c.Key(i)).FillHeight().Basis(0).MinWidth(0)
+				if decoration.Pane != nil {
+					decoration.Pane(pane)
+				}
+				sides[i] = pane.Children(func() {
+					if header > 0 {
+						ui.Column(c).FillWidth().Height(header).Shrink(0).Children(func() {
+							if decoration.Header != nil {
+								decoration.Header(c, DiffSide(i))
+							}
+						})
+					}
+					d.eds[i].build(c, b, o).FillWidth().Grow(1).MinHeight(0)
+				})
+			}
+			if i == 0 {
+				div = ui.Box(c).Key("diff divider").Width(d.split.gap).Shrink(0).FillHeight()
+			}""")
+    replace(view, """		d.buildSeparators(c, ct)
+		d.buildBars(c, 0, 1)""", """		if decoration == nil {
+			d.buildSeparators(c, ct)
+			d.buildBars(c, 0, 1)
+		} else {
+			ui.Box(c).Absolute().Left(0).Right(0).Top(header).Bottom(0).
+				PassThrough().Clip().Children(func() {
+					d.buildSeparators(c, ct)
+					d.buildBars(c, 0, 1)
+				})
+		}""")
+    replace(view, "row.Height(float32(max(d.eds[0].view.heights.total(), d.eds[1].view.heights.total())))",
+        "row.Height(header + float32(max(d.eds[0].view.heights.total(), d.eds[1].view.heights.total())))")
+    replace(view, "type diffSplit struct {\n", "type diffSplit struct {\n\tgap float32\n")
+    replace(view, "free := w - 1", "free := w - max(1, s.gap)")
+    replace(view, "room := max(d.split.width-1, 0)", "room := max(d.split.width-d.split.gap, 0)")
+    replace(view, "	handle := ui.Box(c).Key(\"diff divider handle\")",
+        "	grip = max(grip, d.split.gap)\n	handle := ui.Box(c).Key(\"diff divider handle\")")
+    replace(view, "handle.Left(shown - (grip-1)/2)", "handle.Left(shown - (grip-d.split.gap)/2)")
+    replace(view, "	div.Background(line)", """	if d.SplitDecoration == nil {
+		div.Background(line)
+	} else if held || handle.Hovered() {
+		div.Draw(func(p *ui.Painter, r ui.Rect) {
+			x := r.X + r.W/2
+			p.Line(x, r.Y+4, x, r.Y+r.H-4, 1, t.Accent)
+		})
+	}""")
+
+
 def patch_inline_images(markdown):
     image = markdown / "image.go"
     replace(image, """// image returns the image at url once loaded, starting to load it the

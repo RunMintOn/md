@@ -33,7 +33,7 @@ type javascript struct {
 	idleDeadline time.Time
 }
 
-func (j *javascript) render(function, source string, option bool) (string, error) {
+func (j *javascript) render(function string, args ...any) (string, error) {
 	j.idleDeadline = time.Now().Add(rendererIdle)
 	if j.ctx == nil {
 		script, err := assets.ReadFile("assets/" + j.asset)
@@ -48,8 +48,11 @@ func (j *javascript) render(function, source string, option bool) (string, error
 			return "", err
 		}
 	}
-	arg, _ := json.Marshal(source)
-	return j.eval(fmt.Sprintf("%s(%s,%t)", function, arg, option))
+	arg, err := json.Marshal(args)
+	if err != nil {
+		return "", err
+	}
+	return j.eval(fmt.Sprintf("%s(...%s)", function, arg))
 }
 
 func (j *javascript) scheduleRelease(after time.Duration) {

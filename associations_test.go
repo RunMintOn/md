@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -15,13 +14,13 @@ func TestDefaultAppsPage(t *testing.T) {
 		"public.python-script":           {name: "Xcode"},
 		"com.netscape.javascript-source": {name: "Quark"},
 	}}}
-	view := ui.NewTester(a.settingsView, 510, 360)
+	view := ui.NewTester(a.settingsView, 660, 520)
 	if err := view.Click("Default Apps"); err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{"Select All", ".md, .markdown", ".py", "Xcode", "Make md the Default"} {
+	for _, label := range []string{"Filter file types", ".md, .markdown", ".py", "Xcode", "Set .py to md"} {
 		bounds, ok := view.Find(label)
-		if !ok || bounds.Y < 0 || bounds.Y+bounds.H > 360 {
+		if !ok || bounds.Y < 0 || bounds.Y+bounds.H > 520 {
 			t.Fatalf("%q isn't visible in the settings window", label)
 		}
 	}
@@ -30,41 +29,62 @@ func TestDefaultAppsPage(t *testing.T) {
 	}
 }
 
-func TestDefaultAppsAppliesOnlySelectedType(t *testing.T) {
+func TestDefaultAppsFiltersAndAppliesOnlyClickedType(t *testing.T) {
 	var state associationSettings
-	var applied []string
+	var applied string
 	view := ui.NewTester(func(c *ui.Context) {
-		state.view(c, func(ids []string) { applied = ids })
-	}, 510, 300)
-	for _, label := range []string{".py", "Make md the Default"} {
-		if err := view.Click(label); err != nil {
-			t.Fatal(err)
-		}
+		state.view(c, &preferences{}, func(id string) { applied = id }, func() {})
+	}, 660, 520)
+	if err := view.Click("Filter file types"); err != nil {
+		t.Fatal(err)
 	}
-	if !slices.Equal(applied, []string{"public.python-script"}) {
-		t.Fatalf("applied content types = %v, want only Python", applied)
+	view.Type(".py")
+	if _, ok := view.Find(".md, .markdown"); ok {
+		t.Fatal("filter left an unrelated type visible")
+	}
+	if err := view.Click("Set .py to md"); err != nil {
+		t.Fatal(err)
+	}
+	if applied != "public.python-script" {
+		t.Fatalf("applied type = %q, want Python", applied)
 	}
 }
 
-func TestDefaultAppRequestsWaitForConfirmation(t *testing.T) {
-	var requests []string
+func TestRestoresMostRecentSuccessfulDefaultAppAcrossRestart(t *testing.T) {
+	a := &application{prefsPath: filepath.Join(t.TempDir(), "settings.json")}
+	current := map[string]defaultHandler{
+		"text":     {name: "TextEdit", path: "/TextEdit.app"},
+		"markdown": {name: "Other", path: "/Other.app"},
+	}
+	lookup := func(id string) defaultHandler { return current[id] }
+	var requested, destination string
 	var reply func(string, bool)
-	var finished bool
-	changeAssociations([]string{"public.python-script", "com.netscape.javascript-source", "public.json"}, func(id string, next func(string, bool)) {
-		requests = append(requests, id)
-		reply = next
-	}, func(string) {
-		finished = true
-	})
-	if !slices.Equal(requests, []string{"public.python-script"}) || finished {
-		t.Fatalf("requests before the first confirmation: %v", requests)
+	set := func(id, target string, done func(string, bool)) {
+		requested, destination, reply = id, target, done
 	}
+	a.changeAssociation("text", "", lookup, set)
+	a.changeAssociation("markdown", "", lookup, set)
+	if requested != "text" || a.prefs.LastDefault != nil {
+		t.Fatalf("in-flight request = %q, undo = %+v", requested, a.prefs.LastDefault)
+	}
+	current["text"] = defaultHandler{name: "md", isMD: true, path: "/md.app"}
 	reply("", false)
-	if !slices.Equal(requests, []string{"public.python-script", "com.netscape.javascript-source"}) || finished {
-		t.Fatalf("requests after the first confirmation: %v", requests)
+	a.changeAssociation("markdown", "", lookup, set)
+	reply("", true)
+
+	restarted := &application{prefsPath: a.prefsPath}
+	restarted.loadPreferences()
+	last := restarted.prefs.LastDefault
+	if last == nil || last.Type != "text" || last.Path != "/TextEdit.app" {
+		t.Fatalf("undo after restarting = %+v, want TextEdit for text", last)
 	}
-	reply("cancelled", true)
-	if len(requests) != 2 || !finished {
-		t.Fatalf("batch did not stop after cancellation: %v", requests)
+	restarted.changeAssociation(last.Type, last.Path, lookup, set)
+	if requested != "text" || destination != "/TextEdit.app" {
+		t.Fatalf("restore request = %q %q", requested, destination)
+	}
+	current["text"] = defaultHandler{name: "TextEdit", path: "/TextEdit.app"}
+	reply("", false)
+	if restarted.prefs.LastDefault != nil {
+		t.Fatal("successful restoration left a stale undo")
 	}
 }

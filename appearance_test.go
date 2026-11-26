@@ -86,6 +86,9 @@ func TestEditorScreenshots(t *testing.T) {
 	save("workspace-dark")
 	view.SetDark(false)
 	save("workspace-light")
+	view.SetSize(1440, 900)
+	save("workspace-reference-size")
+	view.SetSize(1080, 750)
 	view.SetDark(true)
 	for _, size := range []struct {
 		name string

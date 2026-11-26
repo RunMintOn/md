@@ -24,6 +24,12 @@ type preferences struct {
 	NoWrap        bool
 	NoLineNumbers bool
 	NoActiveLine  bool
+	ThemeColor    *themeColor         `json:",omitempty"`
+	BrightPaper   bool                `json:",omitempty"`
+	HideStats     bool                `json:",omitempty"`
+	TokenMode     int                 `json:",omitempty"`
+	TokenRate     float64             `json:",omitempty"`
+	LastDefault   *associationRestore `json:",omitempty"`
 }
 
 func (p preferences) lineHeight() float32 {
@@ -56,11 +62,20 @@ func (a *application) preferencesChanged() {
 }
 
 func (a *application) style(c *ui.Context) *editorStyle {
-	if a.prefs.Appearance == 2 || a.prefs.Appearance == 0 && c.Theme().Dark {
-		return darkEditorStyle
+	dark := a.prefs.Appearance == 2 || a.prefs.Appearance == 0 && c.Theme().Dark
+	key := paperStyleKey{dark, a.prefs.BrightPaper, a.prefs.paperColor()}
+	if a.paperStyle == nil || a.paperStyleKey != key {
+		a.paperStyle, a.paperStyleKey = newEditorStyle(key.dark, key.bright, key.color), key
 	}
-	return lightEditorStyle
+	return a.paperStyle
 }
+
+const (
+	generalPage = iota
+	editorPage
+	appearancePage
+	defaultAppsPage
+)
 
 func (a *application) showSettings() {
 	if a.settingsWindow != nil {
@@ -70,7 +85,7 @@ func (a *application) showSettings() {
 	}
 	a.refreshAssociations()
 	a.settingsWindow = mygo.NewWindow(mygo.WindowOptions{
-		Title: "Settings", Width: 510, Height: 360, MinWidth: 510, MinHeight: 360,
+		Title: "Settings", Width: 660, Height: 520, MinWidth: 540, MinHeight: 430,
 		Content: ui.View(a.settingsView),
 	})
 	a.settingsWindow.OnClosed(func() { a.settingsWindow = nil })
@@ -82,22 +97,29 @@ func (a *application) settingsView(c *ui.Context) {
 	style := a.style(c)
 	c.SetTheme(&style.ui)
 	p := &a.prefs
-	ui.Column(c).Fill().Background(style.ui.Background).Children(func() {
-		ui.Row(c).FillWidth().Justify(ui.Center).Padding(14).Background(style.chrome).Children(func() {
-			ui.Segmented(c, &a.settingsPage, "General", "Editor", "Default Apps").Label("Settings page")
-		})
-		ui.Box(c).FillWidth().Height(1).Background(style.ui.Border)
-		if a.settingsPage == 2 {
-			a.associations.view(c.Key(a.settingsPage), a.applyAssociations)
-			return
-		}
-		ui.Column(c.Key(a.settingsPage)).FillWidth().Gap(14).Padding(22, 28).Children(func() {
-			switch a.settingsPage {
-			case 0:
-				a.generalSettings(c, p)
-			case 1:
-				a.editorSettings(c, p)
+	desktop(c, style).Padding(12, 16, 16).Children(func() {
+		paperSheet(c, style, style.ui.Surface).Children(func() {
+			ui.Row(c).FillWidth().Shrink(0).Justify(ui.Center).Padding(12, 10).Children(func() {
+				ui.Segmented(c, &a.settingsPage, "General", "Editor", "Appearance", "Default Apps").Label("Settings page")
+			})
+			ui.Box(c).FillWidth().Height(1).Shrink(0).Background(style.divider)
+			page := c.Key(a.settingsPage)
+			if a.settingsPage == defaultAppsPage {
+				a.associations.view(page, &a.prefs, a.applyAssociation, a.restoreAssociation)
+				return
 			}
+			ui.Scroll(page).Fill().MinHeight(0).Children(func() {
+				ui.Column(page).FillWidth().Gap(15).Padding(22, 28).Children(func() {
+					switch a.settingsPage {
+					case generalPage:
+						a.generalSettings(page, p)
+					case editorPage:
+						a.editorSettings(page, p)
+					case appearancePage:
+						a.appearanceSettings(page, p)
+					}
+				})
+			})
 		})
 	})
 }
@@ -110,18 +132,57 @@ func settingsRow(c *ui.Context, label string, content func()) {
 }
 
 func (a *application) generalSettings(c *ui.Context, p *preferences) {
-	settingsRow(c, "Appearance", func() {
-		if ui.Segmented(c, &p.Appearance, "System", "Light", "Dark").Label("Appearance").Changed() {
-			a.applyAppearance()
-			a.preferencesChanged()
-		}
-	})
 	settingsRow(c, "On launch", func() {
 		restore := !p.SkipRestore
 		if ui.Checkbox(c, &restore, "Restore open documents").Changed() {
 			p.SkipRestore = !restore
 			a.preferencesChanged()
 		}
+	})
+}
+
+func (a *application) appearanceSettings(c *ui.Context, p *preferences) {
+	settingsRow(c, "Appearance", func() {
+		if ui.Segmented(c, &p.Appearance, "System", "Light", "Dark").Label("Appearance").Changed() {
+			a.applyAppearance()
+			a.preferencesChanged()
+		}
+	})
+	settingsRow(c, "Dark mode paper", func() {
+		choice := 0
+		if p.BrightPaper {
+			choice = 1
+		}
+		if ui.Segmented(c, &choice, "Dark paper", "Light paper").Label("Paper in dark mode").Changed() {
+			p.BrightPaper = choice == 1
+			a.preferencesChanged()
+		}
+	})
+	settingsRow(c, "Theme color", func() {
+		current := p.paperColor()
+		color := current.rgb()
+		if ui.ColorWell(c.Key("custom"), &color).Label("Custom theme color").Changed() {
+			value := colorFromRGB(color, current.H)
+			p.ThemeColor = &value
+			a.preferencesChanged()
+		}
+		ui.Row(c.Key("presets")).Gap(3).AlignItems(ui.Center).Children(func() {
+			for _, preset := range themePresets {
+				pick := quietButton(c.Key(preset.name), preset.name, false).Size(28, 28).
+					Role(ui.RoleRadio).Checked(current == preset.color).Tooltip(preset.name)
+				pick.Children(func() {
+					swatch := ui.Box(c).Size(16, 16).Radius(8).Background(preset.color.rgb())
+					if current == preset.color {
+						swatch.Border(1, c.Theme().Text).Shadow(0, 0, 0, 2, c.Theme().Surface).
+							Shadow(0, 0, 0, 3, c.Theme().Text)
+					}
+				})
+				pick.OnClick(func() {
+					p.ThemeColor = &preset.color
+					a.preferencesChanged()
+				})
+			}
+		})
 	})
 }
 
@@ -172,4 +233,29 @@ func (a *application) editorSettings(c *ui.Context, p *preferences) {
 			}
 		})
 	})
+	settingsRow(c, "Text statistics", func() {
+		show := !p.HideStats
+		if ui.Checkbox(c, &show, "Show counts and estimated tokens").Changed() {
+			p.HideStats = !show
+			a.preferencesChanged()
+		}
+	})
+	if !p.HideStats {
+		settingsRow(c, "Token estimate", func() {
+			mode := tokenModes[p.tokenMode()]
+			if ui.Select(c, &mode, tokenModes[:]).
+				Width(142).Label("Token estimate").Changed() {
+				p.TokenMode = slices.Index(tokenModes[:], mode)
+				a.preferencesChanged()
+			}
+			if p.TokenMode == customTokens {
+				rate := p.tokenRate()
+				if ui.Stepper(c, &rate, .5, 3, .1).Label("Tokens per character").Changed() {
+					p.TokenRate = rate
+					a.preferencesChanged()
+				}
+				ui.Text(c, fmt.Sprintf("%.1f / char", rate)).FontSize(12).SingleLine()
+			}
+		})
+	}
 }

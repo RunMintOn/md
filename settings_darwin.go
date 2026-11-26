@@ -5,8 +5,8 @@ package main
 #include <stdint.h>
 #include <stdlib.h>
 char *mdDocumentTypes(const char *plist, size_t length);
-char *mdDefaultApp(const char *identifier, int *isMD);
-void mdSetDefaultApp(const char *identifier, uintptr_t callback);
+char *mdDefaultApp(const char *identifier, int *isMD, char **path);
+void mdSetDefaultApp(const char *identifier, const char *path, uintptr_t callback);
 void mdSetMoveToActiveSpace(uintptr_t window);
 void mdSetAppearance(int appearance);
 void mdLoadDockIcon(void);
@@ -40,15 +40,19 @@ func currentDefaultApp(identifier string) defaultHandler {
 	id := C.CString(identifier)
 	defer C.free(unsafe.Pointer(id))
 	var isMD C.int
-	name := C.mdDefaultApp(id, &isMD)
+	var path *C.char
+	name := C.mdDefaultApp(id, &isMD, &path)
 	defer C.free(unsafe.Pointer(name))
-	return defaultHandler{name: C.GoString(name), isMD: isMD != 0}
+	defer C.free(unsafe.Pointer(path))
+	return defaultHandler{name: C.GoString(name), path: C.GoString(path), isMD: isMD != 0}
 }
 
-func setDefaultApp(identifier string, done func(string, bool)) {
+func setDefaultApp(identifier, path string, done func(string, bool)) {
 	id := C.CString(identifier)
 	defer C.free(unsafe.Pointer(id))
-	C.mdSetDefaultApp(id, C.uintptr_t(cgo.NewHandle(done)))
+	app := C.CString(path)
+	defer C.free(unsafe.Pointer(app))
+	C.mdSetDefaultApp(id, app, C.uintptr_t(cgo.NewHandle(done)))
 }
 
 //export mdDefaultChanged

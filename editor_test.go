@@ -204,15 +204,31 @@ func TestNativeViewsAndEditableDiff(t *testing.T) {
 	if !ok {
 		t.Fatal("comparison view is missing")
 	}
-	view.ClickAt(box.X+135, box.Y+22)
+	original, left := view.Find("ORIGINAL")
+	modified, right := view.Find("MODIFIED")
+	if !left || !right || original.X >= modified.X {
+		t.Fatal("the two comparison papers are missing their headings")
+	}
+	view.ClickAt(box.X+135, original.Y+original.H+17)
 	view.Type("A")
-	view.ClickAt(box.X+box.W/2+110, box.Y+22)
+	view.ClickAt(box.X+box.W/2+110, modified.Y+modified.H+17)
 	view.Type("B")
 	if !strings.Contains(diff.Old.String(), "A") || !strings.Contains(diff.New.String(), "B") {
 		t.Fatalf("both sides should be editable: %q vs %q", diff.Old.String(), diff.New.String())
 	}
 	if len(diff.Hunks()) == 0 {
 		t.Fatal("live diff is empty")
+	}
+	divider, ok := view.Find("Divider")
+	if !ok {
+		t.Fatal("split diff has no accessible divider")
+	}
+	x, y := divider.X+divider.W/2, divider.Y+divider.H/2
+	view.Press(x, y)
+	view.Move(x+70, y)
+	view.Release(x+70, y)
+	if newHeading, _ := view.Find("MODIFIED"); newHeading.X < modified.X+45 {
+		t.Fatalf("paper header did not follow its divider: %.1f → %.1f", modified.X, newHeading.X)
 	}
 	if out := os.Getenv("MD_EDITOR_SCREENSHOTS"); out != "" {
 		saveTestImage(t, filepath.Join(out, "diff.png"), view.Image())
@@ -246,7 +262,7 @@ func BenchmarkDiffPaste(b *testing.B) {
 					if !ok {
 						b.Fatal("comparison view is missing")
 					}
-					view.ClickAt(box.X+box.W*0.75, box.Y+22)
+					view.ClickAt(box.X+box.W*0.75, box.Y+paperHeadHeight+22)
 					view.SetClipboard(after.String())
 					b.StartTimer()
 					view.Command("paste")
@@ -294,7 +310,7 @@ func TestNativeRenderers(t *testing.T) {
 	if !ink(.28, .16, .71, .28) || !ink(.43, .60, .57, .65) {
 		t.Fatal("native raster is missing the Chinese label or arrow")
 	}
-	if f := r.formula(`\frac{x^2}{2}`, false); f.svg == nil || f.width <= 0 || f.depth <= 0 {
+	if f := r.formula(`\frac{x^2}{2}`, false, ui.Hex("#2B241B")); f.svg == nil || f.width <= 0 || f.depth <= 0 {
 		t.Fatalf("formula is missing its SVG or baseline: %+v", f)
 	}
 	if out := os.Getenv("MD_EDITOR_SCREENSHOTS"); out != "" {
@@ -305,7 +321,8 @@ func TestNativeRenderers(t *testing.T) {
 func TestFormulaAfterRendererIdles(t *testing.T) {
 	r := newDrawing()
 	const tex = `\frac{x}{2}`
-	f := r.formula(tex, false)
+	ink := ui.Hex("#E9E7E2")
+	f := r.formula(tex, false, ink)
 	if f.svg == nil {
 		t.Fatal("initial formula did not render")
 	}
@@ -317,10 +334,10 @@ func TestFormulaAfterRendererIdles(t *testing.T) {
 	if r.mathJS.ctx != nil {
 		t.Fatal("idle renderer was retained")
 	}
-	if got := r.formula(tex, false); got.svg != f.svg || r.mathJS.ctx != nil {
+	if got := r.formula(tex, false, ink); got.svg != f.svg || r.mathJS.ctx != nil {
 		t.Fatal("cached formula required the renderer again")
 	}
-	if got := r.formula(`\sqrt{x}`, false); got.svg == nil || r.mathJS.ctx == nil {
+	if got := r.formula(`\sqrt{x}`, false, ink); got.svg == nil || r.mathJS.ctx == nil {
 		t.Fatal("new formula did not render after release")
 	}
 }

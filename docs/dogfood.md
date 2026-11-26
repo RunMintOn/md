@@ -16,7 +16,7 @@ make dogfood   # 构建带 dogfood 标签的二进制，在临时目录跑脚本
 
 产物在 `.build/dogfood.<随机>/`：
 
-- `NN-*.png`：每一步的窗口截图（空文档、Mixed、源码、编辑、预览、返回、设置两页）。
+- `NN-*.png`：每一步的窗口截图（空文档、Mixed、源码、编辑、预览、返回、四页设置）。
 - `Preview sample.md`：脚本写入、编辑并保存后的示例文档，可直接读回确认存盘内容。
 - stdout：`Source Y: 进入前 → 返回后`、`Preview Y`、`caret` 前后值。
 

@@ -4,7 +4,7 @@ import shutil
 import stat
 import subprocess
 
-from mygo_views import patch_diff, patch_inline_images, replace
+from mygo_views import patch_diff, patch_diff_panes, patch_inline_images, replace
 
 subprocess.run(["go", "mod", "download", "github.com/egoist/mygo"], check=True)
 module = pathlib.Path(subprocess.check_output(
@@ -62,6 +62,65 @@ replace(local / "ui/editor/syntax_test.go",
     "punct(#)heading(Title) / text(Some)em(*em*)text(and)strong(**strong**)punct(`)code(code)punct(`)punct([)link(link)punct(]()link(url)punct())",
 )
 target = local / "ui/markdown/view.go"
+replace(local / "ui/markdown/theme.go",
+    "type HeadingStyle struct {\n",
+    "type HeadingStyle struct {\n\t// Font is the heading's font family; empty inherits the body font.\n\tFont string\n",
+)
+replace(local / "ui/markdown/theme.go",
+    "\tTableMaxColumn                        float32",
+    """	TableMaxColumn                        float32
+	// TableRulesOnly draws horizontal separators across the reading column.
+	TableRulesOnly bool""",
+)
+table = local / "ui/markdown/table.go"
+replace(table,
+    "\tscroll := ui.ScrollHorizontal(c).AlignSelf(ui.Stretch)",
+    """	scroll := ui.ScrollHorizontal(c).AlignSelf(ui.Stretch)
+	viewport := scroll.Bounds().W
+	scale := float32(1)
+	if th.TableRulesOnly {
+		var content float32
+		for _, width := range widths {
+			content += width
+		}
+		if content > 0 {
+			scale = max(1, viewport/content)
+		}
+		scroll.Draw(func(_ *ui.Painter, r ui.Rect) {
+			if viewport-r.W > .25 || r.W-viewport > .25 {
+				c.Invalidate()
+			}
+		})
+	}""",
+)
+replace(table,
+    "\t\tgrid := ui.Column(c).Border(1, th.TableBorder).Radius(th.em(0.3)).Clip().Shrink(0).Role(ui.RoleTable)",
+    """		grid := ui.Column(c).Clip().Shrink(0).Role(ui.RoleTable)
+		if !th.TableRulesOnly {
+			grid.Border(1, th.TableBorder).Radius(th.em(0.3))
+		}""",
+)
+replace(table,
+    """						box := ui.Column(c).Width(widths[k]).Padding(padY, padX).Role(role)
+						if k > 0 {
+							box.BorderWidth(0, 0, 0, 1).BorderColor(th.TableBorder)
+						}""",
+    """						box := ui.Column(c).Width(widths[k]*scale).Padding(padY, padX).Role(role)
+						if th.TableRulesOnly {
+							if k == 0 {
+								box.PaddingStart(0)
+							}
+						} else if k > 0 {
+							box.BorderWidth(0, 0, 0, 1).BorderColor(th.TableBorder)
+						}""",
+)
+replace(target,
+    "\t\ts.weight, s.size, s.color = h.Weight, th.em(h.Size), h.Color",
+    """		s.weight, s.size, s.color = h.Weight, th.em(h.Size), h.Color
+		if h.Font != "" {
+			s.font = h.Font
+		}""",
+)
 replace(target,
     "\tBlock func(c *ui.Context, d *parser.Document, i int) bool",
     """\tBlock func(c *ui.Context, d *parser.Document, i int) bool
@@ -121,6 +180,7 @@ replace(target,
 				el := ui.RichText(c, spans...)""",
 )
 patch_diff(local / "ui/editor")
+patch_diff_panes(local / "ui/editor")
 patch_inline_images(local / "ui/markdown")
 shutil.copyfile("go.mod", build / "editor.mod")
 shutil.copyfile("go.sum", build / "editor.sum")

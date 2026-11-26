@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -12,18 +13,50 @@ type documentType struct {
 	Identifiers []string `json:"LSItemContentTypes"`
 }
 
-// Each document declaration has one content type and its filename extensions.
 func (t documentType) identifier() string { return t.Identifiers[0] }
+func (t documentType) label() string      { return "." + strings.Join(t.Extensions, ", .") }
+
+const (
+	writingTypes = iota
+	scriptTypes
+	webTypes
+	dataTypes
+	programmingTypes
+)
+
+var associationGroups = [...]string{
+	"Markdown & text", "Scripts", "Web & markup", "Data", "Programming",
+}
+
+func (t documentType) group() int {
+	switch t.Extensions[0] {
+	case "md", "mdx", "txt":
+		return writingTypes
+	case "py", "js", "cjs", "sh", "bash", "zsh", "rb", "php":
+		return scriptTypes
+	case "html", "css", "xml", "jsx", "tsx":
+		return webTypes
+	case "json", "jsonc", "yaml", "toml":
+		return dataTypes
+	default:
+		return programmingTypes
+	}
+}
 
 type defaultHandler struct {
-	name string
-	isMD bool
+	name, path string
+	isMD       bool
+}
+
+type associationRestore struct {
+	Type, App, Path string
 }
 
 type associationSettings struct {
 	current  map[string]defaultHandler
-	selected map[string]bool
-	changing bool
+	query    string
+	closed   [len(associationGroups)]bool
+	changing string
 	message  string
 }
 
@@ -32,121 +65,190 @@ func (a *application) refreshAssociations() {
 	state.current = make(map[string]defaultHandler)
 	for _, file := range documentTypes() {
 		id := file.identifier()
-		handler := currentDefaultApp(id)
-		state.current[id] = handler
-		if handler.isMD {
-			delete(state.selected, id)
-		}
+		state.current[id] = currentDefaultApp(id)
 	}
+	a.invalidateSettings()
+}
+
+func (a *application) invalidateSettings() {
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()
 	}
 }
 
-func (state *associationSettings) view(c *ui.Context, apply func([]string)) {
-	if state.selected == nil {
-		state.selected = make(map[string]bool)
-	}
-	available := 0
-	for _, file := range documentTypes() {
-		if !state.current[file.identifier()].isMD {
-			available++
-		}
-	}
-	allSelected := available > 0 && len(state.selected) == available
-	muted := c.Theme().TextMuted
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Row(c.Key("header")).FillWidth().Shrink(0).Padding(10, 28, 6).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-			label := "Select All"
-			if allSelected {
-				label = "Clear Selection"
+func (state *associationSettings) view(c *ui.Context, p *preferences, apply func(string), restore func()) {
+	files := documentTypes()
+	theme := c.Theme()
+	ui.Column(c).Fill().MinHeight(0).Children(func() {
+		ui.Row(c.Key("header")).FillWidth().Shrink(0).Padding(12, 22, 8).Gap(12).
+			Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+			owned := 0
+			for _, file := range files {
+				if state.current[file.identifier()].isMD {
+					owned++
+				}
 			}
-			ui.Button(c, label).Disabled(state.changing || available == 0).OnClick(func() {
-				clear(state.selected)
-				if !allSelected {
-					for _, file := range documentTypes() {
-						id := file.identifier()
-						if !state.current[id].isMD {
-							state.selected[id] = true
-						}
+			ui.Text(c, fmt.Sprintf("md opens %d of %d types", owned, len(files))).
+				FontSize(13).FontWeight(600)
+			ui.TextInput(c.Key("search"), &state.query).Label("Filter file types").
+				Placeholder("Filter file types").Width(168).FontSize(12)
+		})
+		query := strings.ToLower(strings.TrimSpace(state.query))
+		var groups [len(associationGroups)][]documentType
+		for _, file := range files {
+			name := strings.ToLower(state.current[file.identifier()].name)
+			if query == "" || strings.Contains(file.label(), query) || strings.Contains(name, query) {
+				g := file.group()
+				groups[g] = append(groups[g], file)
+			}
+		}
+		ui.Scroll(c.Key("types")).Fill().MinHeight(0).Children(func() {
+			ui.Column(c).FillWidth().Padding(0, 22, 8).Children(func() {
+				visible := false
+				for group, files := range groups {
+					if len(files) == 0 {
+						continue
 					}
+					visible = true
+					state.groupView(c, group, files, query != "", apply)
+				}
+				if !visible {
+					ui.Text(c, "No matching file types").Padding(14, 0).FontSize(12).TextColor(theme.TextMuted)
 				}
 			})
-			ui.Text(c, "Current default").FontSize(12).FontWeight(550).TextColor(muted)
 		})
-		var selected []string
-		ui.Scroll(c.Key("types")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(0, 28, 6).FillWidth().Children(func() {
-				for _, file := range documentTypes() {
-					id := file.identifier()
-					handler := state.current[id]
-					ui.Row(c.Key(id)).FillWidth().Height(30).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-						checked := state.selected[id]
-						label := "." + strings.Join(file.Extensions, ", .")
-						if ui.Checkbox(c, &checked, label).Disabled(state.changing || handler.isMD).Changed() {
-							if checked {
-								state.selected[id] = true
-							} else {
-								delete(state.selected, id)
+		if state.message != "" || p.LastDefault != nil {
+			ui.Box(c).FillWidth().Height(1).Shrink(0).Background(theme.Text.Alpha(.14))
+			ui.Row(c.Key("restore")).FillWidth().Shrink(0).Padding(10, 22).Gap(12).
+				AlignItems(ui.Center).Children(func() {
+				note := state.message
+				if record := p.LastDefault; record != nil {
+					available := restorable(record)
+					stillMD := state.current[record.Type].isMD
+					if note == "" {
+						switch {
+						case !stillMD:
+							note = "The default app has changed since the last update."
+						case !available:
+							note = "The previous app is unavailable."
+						default:
+							note = "Previous app: " + record.App
+							for _, f := range files {
+								if f.identifier() == record.Type {
+									note = f.label() + "  ·  " + record.App
+									break
+								}
 							}
 						}
-						if checked {
-							selected = append(selected, id)
-						}
-						name := handler.name
-						if name == "" {
-							name = "—"
-						}
-						ui.Text(c, name).MaxWidth(220).SingleLine().TextColor(muted).Tooltip(name)
-					})
+					}
+					ui.Text(c, note).Grow(1).MinWidth(0).Wrap().FontSize(12).TextColor(theme.TextMuted)
+					ui.Button(c, "Restore previous app").
+						Disabled(!available || !stillMD || state.changing != "").OnClick(restore)
+				} else {
+					ui.Text(c, note).Wrap().FontSize(12).TextColor(theme.TextMuted)
 				}
 			})
-		})
-		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(c.Theme().Border)
-		ui.Column(c.Key("apply")).FillWidth().Shrink(0).Gap(6).Padding(10, 28).Children(func() {
-			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-				label := "Make md the Default"
-				if state.changing {
-					label = "Applying…"
-				}
-				ui.Button(c, label).Disabled(state.changing || len(selected) == 0).OnClick(func() { apply(selected) })
-				ui.Text(c, fmt.Sprintf("%d selected", len(selected))).FontSize(12).TextColor(muted)
-			})
-			if state.message != "" {
-				ui.Text(c, state.message).Wrap().FillWidth().FontSize(12).TextColor(muted)
-			}
-		})
+		}
 	})
 }
 
-func (a *application) applyAssociations(ids []string) {
-	state := &a.associations
-	state.changing, state.message = true, ""
-	changeAssociations(ids, setDefaultApp, func(message string) {
-		state.changing, state.message = false, message
-		a.refreshAssociations()
-	})
-}
-
-// Request one type at a time so macOS can finish its confirmation before the next.
-func changeAssociations(ids []string, set func(string, func(string, bool)), done func(string)) {
-	var next func(string, bool)
-	firstError := ""
-	next = func(message string, cancelled bool) {
-		if cancelled {
-			done("Stopped after a change was cancelled.")
-			return
-		}
-		if firstError == "" {
-			firstError = message
-		}
-		if len(ids) == 0 {
-			done(firstError)
-			return
-		}
-		id := ids[0]
-		ids = ids[1:]
-		set(id, next)
+func (state *associationSettings) groupView(c *ui.Context, group int, files []documentType, filtering bool, apply func(string)) {
+	theme := c.Theme()
+	open := filtering || !state.closed[group]
+	rotation := float32(-90)
+	if open {
+		rotation = 0
 	}
-	next("", false)
+	header := quietButton(c.Key(associationGroups[group]), associationGroups[group], filtering).
+		FillWidth().Height(29).Padding(0, 6).AlignItems(ui.Center).Gap(6).Expanded(open)
+	header.Children(func() {
+		ui.Icon(c, chevronIcon).Size(13, 13).Rotate(rotation)
+		ui.Text(c, associationGroups[group]).FontSize(11).FontWeight(650).Grow(1)
+		ui.Text(c, fmt.Sprint(len(files))).FontSize(11)
+	})
+	header.OnClick(func() { state.closed[group] = !state.closed[group] })
+	if !open {
+		return
+	}
+	for _, file := range files {
+		id, name := file.identifier(), file.label()
+		handler := state.current[id]
+		ui.Box(c).FillWidth().Height(1).Background(theme.Text.Alpha(.10))
+		ui.Row(c.Key(id)).FillWidth().Height(35).AlignItems(ui.Center).Padding(0, 6).Gap(12).Children(func() {
+			ui.Text(c, name).Font("monospace").FontSize(12).Width(144).SingleLine()
+			nameOfApp := handler.name
+			if nameOfApp == "" {
+				nameOfApp = "No default app"
+			}
+			ui.Text(c, nameOfApp).Grow(1).MinWidth(0).SingleLine().FontSize(12).
+				TextColor(theme.TextMuted).Tooltip(nameOfApp)
+			if handler.isMD {
+				ui.Text(c, "Default").Padding(3, 8).Radius(controlRadius).
+					Background(theme.SurfacePressed).TextColor(theme.Text).FontSize(11)
+				return
+			}
+			label := "Set to md"
+			if state.changing == id {
+				label = "Waiting…"
+			}
+			ui.Button(c, label).Label("Set " + name + " to md").Tooltip(label).Disabled(state.changing != "").
+				OnClick(func() { apply(id) })
+		})
+	}
+}
+
+func restorable(record *associationRestore) bool {
+	if record == nil || record.Path == "" {
+		return false
+	}
+	info, err := os.Stat(record.Path)
+	return err == nil && info.IsDir()
+}
+
+func (a *application) applyAssociation(id string) {
+	a.changeAssociation(id, "", currentDefaultApp, setDefaultApp)
+}
+
+func (a *application) restoreAssociation() {
+	if previous := a.prefs.LastDefault; restorable(previous) {
+		a.changeAssociation(previous.Type, previous.Path, currentDefaultApp, setDefaultApp)
+	}
+}
+
+// An empty target asks macOS to use this app. A nonempty one restores the
+// previously recorded bundle. Read back the association before saving undo.
+func (a *application) changeAssociation(id, target string, lookup func(string) defaultHandler, set func(string, string, func(string, bool))) {
+	state := &a.associations
+	if state.changing != "" {
+		return
+	}
+	before := lookup(id)
+	restoring := target != ""
+	if before.isMD != restoring {
+		return
+	}
+	state.changing, state.message = id, ""
+	set(id, target, func(message string, cancelled bool) {
+		after := lookup(id)
+		if state.current == nil {
+			state.current = make(map[string]defaultHandler)
+		}
+		state.current[id], state.changing = after, ""
+		switch {
+		case cancelled:
+			state.message = "Kept the current default app."
+		case message != "":
+			state.message = message
+		case !restoring && after.isMD:
+			a.prefs.LastDefault = &associationRestore{id, before.name, before.path}
+			a.preferencesChanged()
+		case restoring && after.path == target:
+			a.prefs.LastDefault = nil
+			state.message = "Restored " + after.name + "."
+			a.preferencesChanged()
+		default:
+			state.message = "macOS did not update the default app."
+		}
+		a.invalidateSettings()
+	})
 }

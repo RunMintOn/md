@@ -39,6 +39,7 @@ type document struct {
 	conflict bool
 	text     string
 	version  uint64
+	stats    statisticsCache
 }
 
 func newDocument(path string, data []byte) *document {

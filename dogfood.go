@@ -132,10 +132,24 @@ func (a *application) dogfood(dir string) error {
 		return err
 	}
 	mygo.RunOnMain(func() {
-		a.settingsPage = 1
+		a.settingsPage = editorPage
 		a.settingsWindow.Invalidate()
 	})
 	if err := shot("08-settings-editor", a.settingsWindow); err != nil {
+		return err
+	}
+	mygo.RunOnMain(func() {
+		a.settingsPage = appearancePage
+		a.invalidateSettings()
+	})
+	if err := shot("09-settings-appearance", a.settingsWindow); err != nil {
+		return err
+	}
+	mygo.RunOnMain(func() {
+		a.settingsPage = defaultAppsPage
+		a.invalidateSettings()
+	})
+	if err := shot("10-settings-default-apps", a.settingsWindow); err != nil {
 		return err
 	}
 	fmt.Printf("Screenshots and saved Markdown: %s\nSource Y: %.1f → %.1f; Preview Y: %.1f; caret: %d → %d\n", dir, sourceY, returnedY, previewY, head, returnedHead)

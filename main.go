@@ -61,6 +61,8 @@ type application struct {
 	win            *mygo.Window
 	settingsWindow *mygo.Window
 	prefs          preferences
+	paperStyle     *editorStyle
+	paperStyleKey  paperStyleKey
 	prefsPath      string
 	settingsPage   int
 	associations   associationSettings
@@ -141,7 +143,7 @@ func (a *application) window() {
 	}
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: appName, Width: 1080, Height: 750, MinWidth: 520, MinHeight: 360,
-		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 18, Y: 12},
+		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 18, Y: 15},
 		StateKey: "editor", Content: ui.View(a.view),
 	})
 	setMoveToActiveSpace(a.win.NativeHandle())
@@ -308,35 +310,36 @@ func (a *application) view(c *ui.Context) {
 	}
 	style := a.style(c)
 	c.SetTheme(&style.ui)
-	window := ui.Column(c).Fill()
+	window := desktop(c, style)
 	if files := window.DroppedFiles(); len(files) > 0 {
 		a.openFiles(files)
 		t = a.active
 	}
 	window.Children(func() {
 		a.toolbar(c, t, style)
-		a.tabStrip(c, style)
-		if t.doc != nil {
+		ui.Column(c.Key(t)).Fill().MinHeight(0).Padding(2, paperMargin, paperMargin).Children(func() {
+			if t.doc == nil {
+				a.diffView(c.Key(t), t.diff, style)
+				return
+			}
 			tc := c.Key(t)
-			ui.Column(tc).Fill().Children(func() {
-				if t.isReading() && t.reading.find.open {
-					t.findBar(tc, style)
+			if t.isReading() && t.reading.find.open {
+				t.findBar(tc, style)
+			}
+			ui.Row(tc.Key("workspace")).Fill().MinHeight(0).Children(func() {
+				w, _ := c.Size()
+				w -= 2 * paperMargin
+				if a.outline && t.doc.isMarkdown() {
+					outline := outlineWidth(w)
+					t.outlineView(tc, style, outline)
+					ui.Box(tc).Width(10).Shrink(0)
+					w -= outline + 10
 				}
-				ui.Row(tc.Key("workspace")).Fill().Children(func() {
-					w, _ := c.Size()
-					if a.outline && t.doc.isMarkdown() {
-						t.outlineView(tc, style, outlineWidth(w))
-						w -= a.outlineWidth(w)
-					}
-					a.documentView(tc, t, style, w)
-				})
+				a.documentView(tc, t, style, w)
 			})
-		} else {
-			a.diffView(c.Key(t), t.diff, style)
-		}
+		})
 		if a.status != "" {
-			ui.Box(c).FillWidth().Height(1).Shrink(0).Background(style.ui.Border)
-			ui.Text(c, a.status).FillWidth().Background(style.chrome).Wrap().
+			ui.Text(c, a.status).FillWidth().Background(style.ui.Surface).Wrap().
 				Padding(6, 16).FontSize(12).TextColor(style.ui.TextMuted)
 		}
 	})
@@ -377,7 +380,11 @@ func (t *tab) setMode(mode int) {
 
 func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, width float32) {
 	d := t.doc
-	width = readingWidth(width, t)
+	sourceWidth, previewWidth := width, width
+	split := t.mode == splitMode
+	if split {
+		sourceWidth, previewWidth = splitWidths(width, t.width)
+	}
 	d.source.Theme, d.source.Font = style.sourceTheme(d.source.Buffer.Language()), a.editorFont()
 	d.source.SoftWrap = !a.markdownNoWrap
 	d.source.LineHeight = a.prefs.lineHeight()
@@ -390,14 +397,15 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 	if live {
 		d.source.Theme = &style.liveSource
 		d.source.Font.Family = "system-ui"
+		d.source.Font.Size += 1.5
 		d.source.LineNumbers = editor.LineNumbersOff
 		t.applyMixedSyntax()
 	} else if t.syntax.doc != nil && t.syntax.first >= 0 {
 		d.source.SetReplacements(nil)
 		t.syntax.first = -1
 	}
-	d.opts.Theme = style.readingTheme(a.zoom, width)
-	ui.Column(c.Key("document")).Fill().MinWidth(0).Children(func() {
+	d.opts.Theme = style.readingTheme(a.zoom, previewWidth)
+	ui.Column(c.Key("document")).Fill().MinWidth(0).MinHeight(0).Children(func() {
 		if d.conflict {
 			ui.Row(c.Key("conflict")).FillWidth().Shrink(0).Background(style.ui.Warning.Alpha(.09)).
 				Padding(5, 16).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -406,59 +414,89 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			})
 		}
 		source := func() {
-			pane := ui.Column(c.Key("source-pane")).Fill().Padding(12, 8, 0, 6).Background(d.source.Theme.Background)
-			label := "Text editor"
+			label, title := "Text editor", "Text"
 			if d.isMarkdown() {
-				label = "Markdown source"
+				label, title = "Markdown source", "Source"
 			}
 			if live {
-				pane.Padding(20, previewInset(width), 0)
-				label = "Live Markdown editor"
+				label, title = "Live Markdown editor", "Mixed"
 			}
-			pane.Children(func() {
-				edit := editor.View(c.Key("source"), &d.source).Fill().Label(label).AutoFocus().Bind(&t.sourcePane)
-				if t.focusSource {
-					edit.Focus()
-					t.focusSource = false
-					c.Invalidate()
-					return
+			page := c.Key("source-pane")
+			sheet := stylePaper(ui.Themed(page, &style.pageUI).Fill().MinWidth(0).MinHeight(0), style, d.source.Theme.Background)
+			if split {
+				sheet.NoShadow()
+			}
+			sheet.Children(func() {
+				paperHead(page, title, sourceWidth, func() {
+					toolbarOption(page.Key("wrap"), "Wrap lines", "Wrap source lines", wrapIcon, true, !a.markdownNoWrap).
+						Role(ui.RoleToggleButton).OnClick(a.toggleMarkdownWrap)
+					toolButton(page.Key("find"), "Find", searchIcon, false).Width(28).Height(26).
+						OnClick(func() { a.command(editor.Find) })
+				})
+				inset := min(22, sourceWidth*.065)
+				if live {
+					inset = min(30, sourceWidth*.1)
 				}
-				if t.restoreY != nil {
-					if edit.Bounds().H > 0 {
-						if t.restorePreviewSelection {
-							d.source.SetSelections(t.previewEntrySelection)
-							t.restorePreviewSelection = false
-						}
-						d.source.SetScrollY(*t.restoreY)
-						t.restoreY = nil
+				ui.Column(page).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Padding(1, inset, 4).Children(func() {
+					edit := editor.View(page.Key("source"), &d.source).Fill().Label(label).AutoFocus().Bind(&t.sourcePane)
+					if t.focusSource {
+						edit.Focus()
+						t.focusSource = false
 						c.Invalidate()
-					} else {
+						return
+					}
+					if t.restoreY != nil {
+						if edit.Bounds().H > 0 {
+							if t.restorePreviewSelection {
+								d.source.SetSelections(t.previewEntrySelection)
+								t.restorePreviewSelection = false
+							}
+							d.source.SetScrollY(*t.restoreY)
+							t.restoreY = nil
+						}
 						c.Invalidate()
 					}
-				}
+				})
+				a.statisticsFooter(page, d, style, sourceWidth)
 			})
 		}
 		preview := func() {
 			scroll := &t.scroll
 			measure := float32(previewMeasure)
-			if t.mode == splitMode {
+			if split {
 				scroll = &t.splitScroll
-				measure = width
+				measure = min(620, previewWidth)
 			} else if y := t.reading.alignY; y != nil {
 				scroll.Y, t.reading.alignY = *y, nil
 			}
-			d.opts.InlineImageWidth = max(1, min(width-2*previewInset(width), measure))
-			pane := ui.Scroll(c.Key("preview")).Fill().Background(style.paper).TrackScroll(scroll)
-			t.reading.previewViewport = pane.Bounds()
-			pane.Children(func() {
-				ui.Column(c).Padding(previewTopInset, previewInset(width), 40).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Column(c).FillWidth().MaxWidth(measure).Children(func() {
-						if d.source.Buffer.Len() != 0 {
-							if t.mode == previewMode && t.reading.alignPreview {
-								c.Invalidate()
+			inset := previewInset(previewWidth)
+			d.opts.InlineImageWidth = max(1, min(previewWidth-2*inset, measure))
+			page := c.Key("preview-paper")
+			sheet := stylePaper(ui.Themed(page, &style.pageUI).Fill().MinHeight(0).MinWidth(0), style, style.paper)
+			if split {
+				sheet.NoShadow()
+			}
+			sheet.Children(func() {
+				paperHead(page, "Preview", previewWidth, func() {
+					ui.Text(page, fmt.Sprintf("%.0f%%", 100*zoomLevels[a.zoom+normalZoom])).
+						FontSize(11).TextColor(style.pageUI.TextMuted)
+					if t.mode == previewMode {
+						toolButton(page.Key("find"), "Find", searchIcon, false).Width(28).Height(26).
+							OnClick(func() { a.command(editor.Find) })
+					}
+				})
+				pane := ui.Scroll(page.Key("preview")).FillWidth().Grow(1).MinHeight(0).TrackScroll(scroll)
+				t.reading.previewViewport = pane.Bounds()
+				pane.Children(func() {
+					ui.Column(page).Padding(previewTopInset, inset, 36).FillWidth().AlignItems(ui.Center).Children(func() {
+						ui.Column(page).FillWidth().MinWidth(0).MaxWidth(measure).Children(func() {
+							if d.source.Buffer.Len() != 0 {
+								if t.mode == previewMode && t.reading.alignPreview {
+									c.Invalidate()
+								}
+								markdown.View(page, d.markdown(), &d.opts).FillWidth()
 							}
-							markdown.View(c, d.markdown(), &d.opts).FillWidth()
-						}
+						})
 					})
 				})
 			})
@@ -467,18 +505,46 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 		case previewMode:
 			preview()
 		case splitMode:
-			ui.SplitPercent(c, &t.width, func() {
-				source()
-				y := d.source.ScrollY()
-				if y != t.sourceScroll {
-					total := d.source.LineTop(d.source.Buffer.LineCount())
-					h := t.sourcePane.Bounds(c).H
-					t.splitScroll.Y = t.splitScroll.MaxY * float32(y/max(1, total-float64(h)))
-					t.sourceScroll = y
-				}
-			}, preview).Fill()
+			splitPaper(c, t, style, source, preview)
 		default:
 			source()
+		}
+	})
+}
+
+func splitPaper(c *ui.Context, t *tab, style *editorStyle, source, preview func()) {
+	desk := ui.Themed(c, &style.splitUI).Fill().MinHeight(0).Background(ui.Color{})
+	// SplitPercent clips each child at the divider. Paint the elevation
+	// on the common desktop so the shadow can cross that clip.
+	desk.Draw(func(p *ui.Painter, r ui.Rect) {
+		left, right := splitWidths(r.W, t.width)
+		paintPaperShadow(p, ui.Rect{X: r.X, Y: r.Y, W: left, H: r.H}, style.shadow)
+		paintPaperShadow(p, ui.Rect{X: r.X + r.W - right, Y: r.Y, W: right, H: r.H}, style.shadow)
+	})
+	desk.Children(func() {
+		ui.SplitPercent(c, &t.width, func() {
+			ui.Column(c).Fill().Padding(0, paperGap/2, 0, 0).Children(source)
+			d := t.doc
+			y := d.source.ScrollY()
+			if y != t.sourceScroll {
+				total := d.source.LineTop(d.source.Buffer.LineCount())
+				h := t.sourcePane.Bounds(c).H
+				t.splitScroll.Y = t.splitScroll.MaxY * float32(y/max(1, total-float64(h)))
+				t.sourceScroll = y
+			}
+		}, func() {
+			ui.Column(c).Fill().Padding(0, 0, 0, paperGap/2).Children(preview)
+		}).Fill()
+	})
+}
+
+func paperHead(c *ui.Context, label string, width float32, controls func()) {
+	ui.Row(c.Key("paper-head")).FillWidth().Height(paperHeadHeight).Shrink(0).
+		AlignItems(ui.Center).Gap(4).Padding(0, min(24, max(8, width*.08))).Children(func() {
+		ui.Text(c, strings.ToUpper(label)).LetterSpacing(1.1).FontSize(10).FontWeight(600).
+			TextColor(c.Theme().TextMuted).Grow(1).MinWidth(0).SingleLine()
+		if controls != nil && width >= 110 {
+			controls()
 		}
 	})
 }
@@ -486,16 +552,21 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 func (a *application) diffView(c *ui.Context, d *editor.DiffState, style *editorStyle) {
 	d.Theme, d.Font, d.LineHeight = &style.source, a.editorFont(), sourceLineHeight
 	if d.Layout == editor.DiffSplit {
-		ui.Row(c.Key("diff-legend")).FillWidth().Height(31).Shrink(0).AlignItems(ui.Center).
-			Background(style.strip).Children(func() {
-			for _, label := range []string{"Original", "Modified"} {
-				ui.Text(c, label).Grow(1).MinWidth(0).Padding(0, 15).FontSize(12).
-					FontWeight(550).TextColor(style.ui.TextMuted)
-			}
+		d.SplitDecoration = &editor.DiffSplitDecoration{
+			Gap: paperGap, HeaderHeight: paperHeadHeight,
+			Pane: func(pane ui.Element) { stylePaper(pane, style, style.source.Background) },
+			Header: func(c *ui.Context, side editor.DiffSide) {
+				paperHead(c, [...]string{"Original", "Modified"}[side], 300, nil)
+			},
+		}
+		ui.Themed(c, &style.pageUI).Fill().MinHeight(0).Background(ui.Color{}).Children(func() {
+			editor.DiffView(c, d).Fill().Label("Text comparison")
 		})
-		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(style.ui.Border)
+		return
 	}
-	ui.Column(c).Fill().Padding(8, 0, 0).Background(style.source.Background).Children(func() {
+	d.SplitDecoration = nil
+	stylePaper(ui.Themed(c, &style.pageUI).Fill().MinHeight(0), style, style.source.Background).Children(func() {
+		paperHead(c, "Changes", 300, nil)
 		editor.DiffView(c, d).Fill().Label("Text comparison")
 	})
 }

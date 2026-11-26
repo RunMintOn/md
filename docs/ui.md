@@ -1,46 +1,29 @@
 # 界面：令牌、工具栏与阅读模式
 
-面向修改界面的 Agent。目标是接近 MarkEdit 的「安静、紧凑、精致」：文档是主角，工具栏退到后面。改动前先读本文件，再读 `appearance.go`、`toolbar.go`、`reading.go`、`workspace.go`。
-
-**本文描述的是已实现版本。下一版「纸堆」界面（悬浮纸、四套皮肤、可拖主题色、字数与 token、默认应用重做）已定稿但未落地，见 `docs/paper-ui.md`。两者冲突时以那份为准再回改这里。**
+纸堆界面让文档浮在安静的桌面上。配色画板、统计与默认应用规格见 [paper-ui.md](paper-ui.md)。
 
 ## 设计令牌（`appearance.go::newEditorStyle`）
 
-两套 `editorStyle` 在包初始化时构建：`lightEditorStyle`、`darkEditorStyle`。每个持有 `ui.Theme`、chrome/strip/paper/current 四个 surface 色、`editor.Theme`（源码与 HTML 各一份）、`markdown.Theme`（含按缩放级别和窄宽预乘的一族 `reading`）。
-
-深色取值（从 MarkEdit 参考截图取色，`sips`/Swift 采样得到）：
-
-| 角色 | 值 |
-| --- | --- |
-| 窗口背景 / 源码背景 | `#1e1e1e` |
-| 预览纸张 | `#0d1117` |
-| 工具栏 chrome | `#28292b` |
-| 标签栏 strip | `#222325` |
-| 当前标签 | `#34363a` |
-| 边框 / 主文字 / 弱文字 | `#373a3e` / `#e6e8ec` / `#a4a8b0` |
-| 正文文字、行号、当前行 | `#d4d4d4`、`#838383`、`#282828` |
-| Markdown 标题 / 链接 / 行内代码 / 标点 | `#9ddcfe` / `#6a9956` / `#2aa198` / `#ce9178` |
-| HTML 标签 / 属性 / 字符串 / 括号 | `#4ec9b0` / `#9ddcfe` / `#ce9178` / `#808080` |
-
-浅色沿用 `ui.LightTheme()` 并把 accent 降到 `#175ea9`。令牌写死在各主题里，没有独立的 token 文件。
+- `application.style` 按系统或所选外观、暗色纸面选项和 HSB 主题色缓存 `editorStyle`。桌面用 `ui`，纸内用 `pageUI`，所以暗色桌面可以承载亮纸和浅色渲染器配色。
+- 纸张外距 20 点，分栏纸之间约 18 点，纸头 34 点，纸张圆角 13 点。`SplitPercent` 会剪裁子面板，分栏纸的阴影由共用桌面绘制。
+- `paper_colors.go` 存四套皮肤的画板渐变、六个取色预设和 HSB 推导。正文色与纸色按深浅指定。弱文字与强调色按相邻背景校正对比度。
 
 ## 工具栏（`toolbar.go`）
 
-- 窗口用 `mygo.TitleBarHiddenInset` + `TrafficLightPosition{Y: 12}`。标题栏高度 `titleHeight = 36`，`max(titleHeight, c.TitleBar().Height)` 决定实际高度。
-- 一行结构：左侧文件名（`Grow(1)` 撑开、本身即拖拽区，行上挂 `DragWindow`）→ 右侧控件。控件按 `toolbarGap = 6` 分隔，组内 gap 4。
-- 常用动作一律直接按钮，**不用下拉菜单**：用户明确嫌下拉效率低。视图切换是 `RoleRadioGroup` 的分段按钮（窄窗 `<800` 只显示图标），换行、大纲、Diff 折叠是 `RoleToggleButton`。
+- 窗口用 `mygo.TitleBarHiddenInset` 和 `TrafficLightPosition{Y: 15}`。桌面顶行至少 44 点，依次容纳交通灯、标签和新建按钮、拖拽区、视图切换及常用操作。
+- 视图用 `RoleRadioGroup` 与选中下划线。窄窗 `<760` 只显示图标。换行、查找在文档纸头，换行、大纲和 Diff 折叠用 `RoleToggleButton`。
 - 打开文件用带加号的文件夹（`openIcon`），新建用 `+`，Diff 用带加号的方框加 `Diff` 文字。
-- 自建控件的样式基础是 `quietButton`（`ButtonBase` + 圆角 `controlRadius = 6` + `TextMuted`，hover 换 `SurfaceHover`，按下换 `SurfacePressed`）；`toolButton` 是 34 点方形图标按钮，`toolbarOption` 是带文字的 26 点高选项。
+- 自建控件用 `quietButton`（`ButtonBase`、7 点圆角和弱文字色）。悬停与按下分别用 `SurfaceHover` 和 `SurfacePressed`。
 - **坑：`ui.ButtonBase(...).Menu(...)` 在本主题下会画成筛选器样式的下拉，且紧邻时底色贴在一起。** 已全部换成显式按钮；新增控件不要用 `.Menu`，除非确实需要菜单。
 - 右键/系统菜单仍在 `main.go::menu()`，与工具栏共用同一套动作。
 
 ## 标签栏（`toolbar.go::tabStrip`）
 
-- **常驻**，单标签时也显示。高度 36，`style.strip` 背景，底部 1 点分隔线。
-- 标签宽度上限 214，`ScrollHorizontal` 承载；标签多到溢出时右侧出现 `Open tabs` 菜单按钮，阈值按 `len(tabs)*(maxTabWidth+3)+115 > 窗口宽` 估算。
+- 标签常驻。当前标签有纸面胶囊与轻阴影，其他标签直接落在桌面上。
+- 标签滚动区测量文档名，宽度随标签长度与窗口剩余空间变化。溢出时出现 `Open tabs`，保持新建入口和当前标签的关闭控件可见。
 - 切换标签时 `revealTab` 记录目标，下一帧 `ScrollIntoView()` 把它带入视野（只做一帧，避免每帧抢滚动）。
 - 拖拽排序：标签按钮 `.Drag(t)`，每个标签区域用 `ui.DragOver[*tab](region)` 高亮、`ui.Drop[*tab](region)` 用 `slices.Insert`/`Delete` 改序。**按下的点必须落在标签文字按钮上**，落在关闭按钮上拖不走（关闭按钮自己带拖拽路线）。
-- 栏尾固定：分隔线 + 新建 Markdown（`+`）+ 新建 Diff。
+- 新建 Markdown 和新建 Diff 紧跟标签区。
 
 ## 阅读模式：查找、大纲、跳转（`reading.go`）
 
@@ -69,7 +52,7 @@
 
 ## 预览排版与来回定位
 
-- 正文列宽 `previewMeasure = 940`，左右 `previewInset(width)`（3%–5%，上限 25），上边距 25。`markdown.FontSize = 16`、`LineHeight = 1.5`、`BlockSpacing = 1`，一级与二级标题带下划线。参考 MarkEdit 的 GitHub 主题（16px / 1.5、25px padding、内容列随窗口宽度伸展）。
+- 预览列宽上限 680 点，分栏上限 620 点。正文 16 点、行高 1.65，标题用 Iowan Old Style 和 Songti SC，表格用横线。紧凑分栏减小一级标题与各表格列的宽度上限。
 - 进入预览：`setMode` 记 `previewEntryY` 与 `previewEntrySelection`，用 `topSourceOffset()` 得到顶部块放 `reading.previewAnchor`。`ObserveBlock` 量到块 bounds 后写 `reading.alignY`，下一帧在 `TrackScroll` 之前赋值给 `ScrollState.Y`。
 - **坑：不要在 `ObserveBlock` 里直接写 `scroll.Y`，也不要 `ScrollState.ScrollTo`。** 前者会被当帧布局回写覆盖，后者依赖动画帧，离屏或静止的真窗口不推帧，会卡在文首。
 - 离开预览：先恢复选区（`previewEntrySelection`）再 `SetScrollY`。顺序相反时 `SetSelections` 的 reveal 会把滚动带偏，光标位置也跟着变。
@@ -78,11 +61,11 @@
 
 ## 设置窗口（`settings.go` / `settings_darwin.*`）
 
-- 独立窗口 510×360，顶部 `ui.Segmented` 三页（General / Editor / Default Apps），行布局用 `settingsRow`（112 宽标签 +控件）。
+- 独立窗口默认 660×520，顶部 `ui.Segmented` 四页（General / Editor / Appearance / Default Apps）。
 - 值写 `PathUserData/settings.json`，改动后调 `preferencesChanged()`：落盘 + 刷新主窗口与设置窗口。启动先 `loadPreferences()` 再决定是否 `restoreSession()`。
-- General：Appearance（System/Light/Dark，走 `NSApp.appearance`）、Restore open documents。
-- Editor：字体（`System Monospace`/Menlo/Monaco/Courier New）、字号 9–36、行高 Tight/Normal/Loose、换行、行号、当前行高亮。
-- Default Apps：`Info.plist` 每项文档声明对应一行，共用内容类型的后缀合在一行。只对勾选的类型串行调用 `NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`，结束后回读每行的默认应用。只关联显式声明的内容类型，避免 `.ts` 后缀匹配到 MPEG 视频类型。
+- General 管理会话恢复。Editor 管理字体、行高、换行、行号、高亮和文本统计。
+- Appearance 管理系统、浅色、深色外观，暗色桌面可选暗纸或亮纸。`ui.ColorWell` 打开取色器。
+- Default Apps 每行对应 `Info.plist` 的一个内容类型。点击单行按钮后调用 `NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`，再回读实际关联。使用显式声明的内容类型，避免 `.ts` 匹配到 MPEG 视频。
 - **应用菜单需自定义 `RoleAppMenu` 子菜单**才能插入 `Settings…`（`⌘,`）；直接写 `{Role: mygo.RoleAppMenu}` 无法扩展。
 - 窗口外观不随 `c.Theme().Dark` 自动变：统一由 `a.style(c)` 按 `prefs.Appearance` 决定，因为自定义 `NSApp.appearance` 后 MyGo 不再回写主题。
 
@@ -130,7 +113,7 @@
 | 标签栏常驻，栏尾放新建入口 | 用户要立刻新建文档/ Diff 的路径 |
 | 常用动作一键直达，不用下拉 | 用户明确说下拉效率低 |
 | 保留 macOS 原生未保存圆点（关闭按钮内黑点） | 那是系统原生标记，非我们绘制；用户要求保留 |
-| 深色源码背景 `#1E1E1E`，高亮向 MarkEdit 靠 | 用户指定背景值与参考 App |
+| 纸色与正文色固定在浅、深两档 | 换皮肤时保持正文与纸面的对比 |
 | Markdown 换行开关与 Diff 换行分开 | 两者场景不同，默认都开启 |
 | 单标签也保留标签栏 | 常驻的可预期性高于省一行高度 |
 | Mixed 是同一个编辑器 + 折叠标记，不是可点击启动的块 | 用户否决了逐块进出、每段一个 Done 的做法 |
