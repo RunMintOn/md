@@ -11,7 +11,7 @@
 
 修改画板或清理 `.build/` 之前，先复制设计源到目录外。
 
-取画板截图时，`127.0.0.1:4800` 的画布页面不按看板标题定位，也拿不到 iframe。直接读 `.dc.html`，去掉 `support.js` 后用 Playwright 的 `page.setContent` 渲染，再截 `.win`：
+取静态画板截图时，直接读 `.dc.html`，去掉 `support.js` 后用 Playwright 的 `page.setContent` 渲染，再截 `.win`：
 
 ```sh
 CLI="$(command -v playwright-cli)" node --input-type=module - <<'JS'
@@ -25,7 +25,31 @@ await page.locator('.win').screenshot({ path: '.build/paper-review/board-split.p
 JS
 ```
 
-`.build/paper-screens`（`MD_EDITOR_SCREENSHOTS`）与 `.build/paper-review`（对照用的缩放截图）都是临时产物，不进版本库。
+### 交互画板
+
+静态画板没有 JavaScript，展开、收起这类状态要连同交互一起截。画布页面 `http://127.0.0.1:4800/a/art_0mww7hho8f84f9966cdc3c4d4#page=<page>` 可以驱动：
+
+- `page.frames()` 的第二帧才是画布，`frames[0]` 只是外壳。
+- 按 `[data-board-title="5b-find.dc.html"]` 定位画板，点它的 `Play full screen`，画板会作为 `iframe[title="5b-find.dc.html"]` 出现，用 `frameLocator` 操作。
+- 切页可点 `Pages: switch, add, rename or delete a page`，也可以改 URL 的 hash 后 `goto`。
+- 先 `page.setDefaultTimeout(5000)`，再截 `.win`。读几何值用元素的 `offsetLeft/offsetTop/offsetWidth/offsetHeight`，不用页面坐标的 `getBoundingClientRect` 去跟原生截图比。
+
+### 原生取样
+
+不要为了对照往仓库加截图测试。测试文件放 `.build/paper-audit/native_test.go`，用 overlay 临时并入包：
+
+```sh
+mkdir -p .build/paper-audit
+# overlay.json: {"Replace": {"paper_audit_probe_test.go": ".build/paper-audit/native_test.go"}}
+go test -modfile=.build/editor.mod -overlay=.build/paper-audit/overlay.json -run '^TestPaperAuditProbe$' -count=1 -v .
+```
+
+- 目标文件名（`paper_audit_probe_test.go`）必须不存在，Go overlay 才按新增文件处理。
+- 用 `ui.NewTester(a.view, 1440, 900)`、`SetDark`、`SetTitleBar(ui.TitleBar{Left: 70, Height: 36})` 对齐画板，`saveTestImage` 写到 `.build`，`view.Find(label)` 打印几何值做数值对照。
+- 需要「指针在这里」的状态（悬停、拖拽落点）必须真的 `Move`，再 `Frame` 两次后截图；`Move` 到空白处才撤销悬停。
+- 拼图用 `ffmpeg -i a.png -i b.png -filter_complex xstack ...`，画板、修前、修后三列一起看，比逐张快。
+
+`.build/paper-screens`（`MD_EDITOR_SCREENSHOTS`）、`.build/paper-review` 与 `.build/paper-audit` 都是临时产物，不进版本库；清理前先另存需要保留的对照图。
 
 ## 配色与构图
 

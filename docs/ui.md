@@ -23,6 +23,7 @@
 - 标签滚动区测量文档名，宽度随标签长度与窗口剩余空间变化。溢出时 `Open tabs` 显示被遮挡的标签数量。关闭按钮与未保存圆点共享一个固定宽度的区域，指针悬停或键盘聚焦时显示关闭按钮。
 - 切换标签时 `revealTab` 记录目标，下一帧 `ScrollIntoView()` 把它带入视野（只做一帧，避免每帧抢滚动）。
 - 拖拽排序从标签文字按钮发起。`ui.DragOver[*tab]` 显示细竖线，指针位于目标标签的左半或右半时分别表示插在前面或后面。
+- **坑：不要在构建标签的循环里直接改 `a.tabs`。** 中途改切片会让同一帧里其它标签复用旧 key，MyGo 报 `two elements under one parent have the key` 并 panic。`tabButton` 只返回落点与前后方向，`tabStrip` 收完所有返回值后再调 `a.moveTab`。
 - 新建 Markdown 和新建 Diff 紧跟标签区。
 
 ## 查找、大纲与跳转（`find.go` / `reading.go`）
@@ -34,6 +35,8 @@
 - `reveal()` 设 `target` 并置 `pending`，渲染时由 `Options.ObserveBlock` 回调比对块起点，命中就 `el.ScrollIntoView()`。
 - 整页预览查找用 `Options.DecorateSpans` 处理渲染文本偏移，分栏用同一渲染器的源码偏移回调。两者都保留行内对象，主题提供普通和当前命中的颜色。见 `docs/mygo.md`。
 - 大纲展开时占 146–208 点，收起时占 30 点。箭头停在原位，可点击或用 `⌘⌥1`。标题跳转在源码定位行，在预览定位块，分栏同时处理两边。
+- **坑：源码编辑器不能再无条件 `AutoFocus()`。** 查找条打开时每帧抢焦点，输入框拿不到键盘。`main.go` 只在 `!d.source.FindOpen()` 时给它 AutoFocus。
+- 源码查找条由 `editor.State.BuildFindBar` 在纸内构建，`ExternalFindBar` 关掉编辑器自带的浮层。同一帧内先 BuildFindBar 再读 `CurrentFindMatch` / `VisitFindMatches`，它们读的是本帧刚算出的匹配。
 - Mixed 只在源码版本改变时更新解析结果，选区改变时筛出当前应隐藏的标记范围。
 
 ## Mixed：连续编辑与语法收起（`mixed.go`）
@@ -55,6 +58,7 @@
 ## 预览排版与来回定位
 
 - 预览列宽上限 680 点，分栏上限 620 点。正文 16 点、行高 1.8，标题用 Iowan Old Style 和 Songti SC，表格每行底部画横线。紧凑分栏减小一级标题与各表格列的宽度上限。
+- `readingTheme(zoom, width, finding)` 选三档：宽度 `<305` 用紧凑档，分栏且查找条打开时用 14.5 点正文档（让同一句话在查找时仍在一两行内），其余用标准档。新增排版变体加在这个数组里，不要在调用处分条件。
 - 进入预览：`setMode` 记 `previewEntryY` 与 `previewEntrySelection`，用 `topSourceOffset()` 得到顶部块放 `reading.previewAnchor`。`ObserveBlock` 量到块 bounds 后写 `reading.alignY`，下一帧在 `TrackScroll` 之前赋值给 `ScrollState.Y`。
 - **坑：不要在 `ObserveBlock` 里直接写 `scroll.Y`，也不要 `ScrollState.ScrollTo`。** 前者会被当帧布局回写覆盖，后者依赖动画帧，离屏或静止的真窗口不推帧，会卡在文首。
 - 离开预览：先恢复选区（`previewEntrySelection`）再 `SetScrollY`。顺序相反时 `SetSelections` 的 reveal 会把滚动带偏，光标位置也跟着变。

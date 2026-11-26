@@ -5,7 +5,8 @@
 - 改界面、控件、配色：先读 `docs/ui.md`。对照画板或改纸面配色、统计和默认应用时，再读 `docs/paper-ui.md`。
 - 改 MyGo 相关代码、升级依赖、用到陌生 API：先读 `docs/mygo.md`（`prepare-mygo.py` 的补丁清单与失效条件、可用 API 事实、踩坑）。
 - 查看真实窗口或更新本机安装版时读 `docs/dogfood.md`。应用改动验证通过后，按其中的安装步骤更新 `~/Applications/md.app`。
-- 预览里图片、公式与查找高亮共用行内对象与 `DecorateSpans`，改其中一处先读 `docs/mygo.md` 的补丁适用条件；Diff 粘贴性能用 `BenchmarkDiffPaste` 复测。
+- 预览里图片、公式与查找高亮共用行内对象与 `DecorateSpans` / `DecorateSourceSpan`，改其中一处先读 `docs/mygo.md` 的补丁适用条件；Diff 粘贴性能用 `BenchmarkDiffPaste` 复测。
+- 改动界面后要对照画板，照 `docs/paper-ui.md`「画板」的取图与 `.build` overlay 取样流程，不要往仓库加临时截图测试。
 
 ## 入口
 
@@ -52,11 +53,11 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 - 冲突保护：保存前比对磁盘内容与上次读入内容；保存后 `MarkSaved()`。窗口关闭与退出走 `OnBeforeQuit` / `OnClose` 的草稿确认，异步面板期间 `busy` 标记避免重入。
 - 原生对话框（`files.go`）在后台 goroutine 里跑，回到主线程才改文档状态。
 
-## 工作台（`workspace.go` / `toolbar.go` / `reading.go`）
+## 工作台（`workspace.go` / `toolbar.go` / `find.go` / `reading.go`）
 
-- 桌面顶行容纳窗口按钮、标签和视图切换。查找和换行在纸头。视觉取值见 `docs/ui.md`。
+- 桌面顶行容纳窗口按钮、标签和视图切换。查找和换行在纸头，大纲开关在纸面左侧。视觉取值见 `docs/ui.md`。
 - `tab.setMode` 是唯一视图入口，记录 `lastEdit`、阅读位置与选区以便预览往返。
-- 阅读模式的查找与大纲跳转基于 `readingState` 的 parser 索引，配 `Options.ObserveBlock` / `DecorateSpans` 回调定位与高亮，不切回源码。
+- 源码、Mixed、分栏共用一套源码查找；整页预览用 `readingState` 的 parser 索引，配 `Options.ObserveBlock` / `DecorateSpans` 定位与高亮，不切回源码。分栏把命中用 `DecorateSourceSpan` 映射到渲染文字。检索入口是 `find.go`。
 - 会话恢复写 `PathUserData/workspace.json`，记录已命名文档、标签顺序、视图、滚动、选区与缩放。偏好设置写 `PathUserData/settings.json`，两者都在 `PathUserData` 下。
 - 高亮按语言分流：HTML 走 HTML 语言与 `htmlSource` 主题，其余走 Markdown。`.html` 曾误用 Markdown 高亮，整行标签刷成同一块亮绿。
 - 细节、色值与决策原因见 `docs/ui.md`。
@@ -70,4 +71,6 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 - Dock 跨桌面移动已接入 AppKit。仍需验证在另一普通桌面点击 Dock 后，原窗口会移到当前桌面并保留标签和草稿。
 - 系统保存/打开面板、Finder 双击与「打开方式」、真实剪贴板粘贴。
 - 真实 Finder 拖放、系统菜单快捷键在真实窗口里的触发、中文输入法、触控板滚动与大文件（MB 级）性能。
+- 本轮按组件对齐的界面只过了离屏断言：大纲两态、分栏查找与预览命中、标签悬停/拖放/溢出、Diff 行数与折叠都未在真窗口走查。
+- 收尾时一次 `make test` 收到 `SIGTRAP`（故障线程 `JSC Heap Collector Thread`），后续七次复测全通过，原因未定。复现步骤见 `docs/paper-ui.md`「下次验证与安装」。
 - 公式在多行块、复杂 TeX（`\begin{align}` 等）未逐一验证。

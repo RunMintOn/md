@@ -40,11 +40,13 @@
 - Diff 补丁把 `hunkWords` 换成 `{offset, rows}`，行内差异在 `wordsAt` 按绘制的行惰性计算并缓存。`alignBySimilarity` 只在行长不相等且 `short <= 4096/(long-short+1)` 时调用，与原判断等价。`difflayout.go` 里 `pairing()` 的调用只取 `offset`。
 - `wrapLinesNow` 依赖 `view.heights.wraps.known` 与 `text.EachLine`。纯文本批量测量换行，带样式、替换、行内提示或制表符的行走上游 `wrapLineNow`。`canBreak` 和 `isWordRune` 对 ASCII 使用等价的快速判断，保留上游 Unicode 换行规则。
 - 行内图片复用 `copy.go` 里原本给行内公式用的对象机制。`Options.InlineImageWidth` 由 `main.go` 按分栏宽度传入，0 表示窗口宽度。窄列（引用、列表、表格单元格）在 `inlineImageWidth` 里收缩。段落缓存键里包含宽度和等待图片的加载状态，图片加载完成后自动重建。
-- `DecorateSpans` 用于查找高亮，`reading.go::highlightMatch` 跳过 `ObjectWidth != 0` 的 span，避免把行内对象切断。
+- `DecorateSpans` 用于查找高亮，`reading.go::highlightMatch` 跳过 `ObjectWidth != 0` 的 span，避免把行内对象切断。`DecorateSourceSpan` 是它的互斥替代：两者同时设时段落只走源码版（因为 `DecorateSpans` 已会把 spans 切碎，与 `para.marks` 不再一一对应），代码块仍走 `DecorateSpans`。
 - 分栏查找用 `State.BuildFindBar` 构建源码查找条，后续才读取 `CurrentFindMatch` 和 `VisitFindMatches`。后两者读本帧查找的字节区间，依赖按源码顺序排列的结果。渲染侧把 `para.marks` 与原始 span 一一对应，替换样式时保留文字与行内对象的顺序。代码块按 `Document.Line` 的起点推进源码偏移，带合成缩进的行保守跳过高亮。
+- `ExternalFindBar` 只做两件事：`build.go` 与 `paint.go` 不再自动构建/测量浮层，`buildFindBar` 拆出 `drawFindBar` 供 `BuildFindBar` 复用。编辑器仍在 `View` 里处理 Cmd+G 与 `Cancel`，所以查找框失焦（如点回正文）后快捷步进仍有效。
+- `ActiveLineTextWidth` 把当前行底色从整行改为只包文字（`fillRange`），默认关闭。它与 `decor != nil`（Diff）互斥，在 Diff 侧不生效。
 - Diff 的 `SplitDecoration` 只作用于分栏。修改间距时，侧栏布局、绘制宽度、手柄和键盘步进共用 `d.split.gap`。折叠行与查找控件的覆盖层以纸头底部为坐标原点。
 
-纸堆版新增的三个补丁都靠逐字节匹配，上游一改就报错退出，按报错给出的文件与匹配串重写即可：
+纸堆版新增的补丁都靠逐字节匹配，上游一改就报错退出，按报错给出的文件与匹配串重写即可：
 
 - **`markdown/theme.go` + `view.go`：`HeadingStyle.Font`**。结构体加字段；`defaultBlock` 的 Heading 分支在 `h.Font != ""` 时写 `s.font`。空字符串继承正文，现有主题不受影响。
 - **`markdown/theme.go` + `table.go`：`TableRulesOnly`**。去掉网格外框与竖线，列宽乘 `max(1, viewport/content)` 铺满正文列。视口宽度在 `scroll.Draw` 里比对，差超过 `0.25` 点才 `c.Invalidate()`，防每帧重绘。**先画一帧才知道视口宽度，首帧按 scale=1 布局**，截图与断言要等第二帧。
