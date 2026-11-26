@@ -76,3 +76,4 @@ codesign --verify --strict .build/paper-audit/after/md.app
 - 本轮测试包在 `.build/paper-audit/after/md.app`。收尾时 `dist/md.app` 和 `~/Applications/md.app` 都有运行实例，两处仍是上一版。
 - 下次有真窗口操作授权时，先确认草稿和临时 Diff 已妥善保存，再正常退出运行实例。按 [真窗口走查](dogfood.md#跑一遍)检查预览往返、保存及设置，并补验大纲开合、分栏查找和标签拖放。验证通过后按 [安装步骤](dogfood.md#安装)更新安装版。
 - 默认应用的系统确认与 Finder 关联仍需真机验证。Mixed 的行内代码底色、原生取色弹层与画板仍有视觉差异。
+- 收尾时一次 `make test` 收到 `SIGTRAP`，macOS 崩溃报告的故障线程为 `JSC Heap Collector Thread`。单次详细复测与 `go test -modfile=.build/editor.mod -count=6 ./...` 均通过。若再出现，先用 `go test -modfile=.build/editor.mod -count=1 -json ./...` 定位中断时的测试，并保留对应的 `~/Library/Logs/DiagnosticReports/md-editor.test-*.ips`。
