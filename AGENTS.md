@@ -43,7 +43,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 混合编辑（`mixed.go`）
 
-- Mixed 复用源码的 `editor.State`，用 MyGo `SetReplacements` 在布局期折叠标记。规则与限制见 `docs/ui.md` 的 Mixed 一节。
+- 改 Mixed 的标题、语法着色或图片位置前，读 `docs/ui.md` 的 Mixed 一节。Mixed 与 Source 共用 `editor.State`，图片占用源码行下方的独立高度。
 - 预览排版参数、进入/离开预览的滚动与选区恢复在 `docs/ui.md`。空状态一律留白，不要加复述状态的提示文案。
 - 设置窗口、外观与偏好持久化在 `settings.go`，值写 `PathUserData/settings.json`。
 
@@ -75,5 +75,5 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 - 本轮按组件对齐的界面只过了离屏断言：大纲两态、分栏查找与预览命中、标签悬停/拖放/溢出、Diff 行数与折叠都未在真窗口走查。
 - 收尾时一次 `make test` 收到 `SIGTRAP`（故障线程 `JSC Heap Collector Thread`），后续七次复测全通过，原因未定。复现步骤见 `docs/paper-ui.md`「下次验证与安装」。
 - 公式在多行块、复杂 TeX（`\begin{align}` 等）未逐一验证。
-- Source / Mixed / Preview 统一这一轮只过了离屏断言与逐帧录制：光标滑行的真实手感、Mixed 内联展开在真实输入法下的表现、圆角选区与行内代码底色的 Retina 观感都未在真窗口走查。这批改动已编进 `~/Applications/md.app`（2026-11-27 安装）。
+- 光标滑行的真实手感、圆角选区与行内代码底色的 Retina 观感待真窗口走查。Mixed 的 MarkEdit 排版和图片预览用离屏测试验证。
 - 两行顶栏与纸张改版（同一天）过了 `make dogfood` 的深色真窗口：两行 36+36、纸 8 点内缩与 9 点圆角、右下角统计角标、大纲 168 列、620 宽窄窗。未走查：浅色外观真窗口、真指针悬停与标签拖放、角标悬停提示、520 点最小宽度下的挤压、角标下沿点击是否会落在角标上而不是正文。

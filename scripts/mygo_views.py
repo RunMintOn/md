@@ -5,6 +5,79 @@ def replace(path, old, new, *, count=1):
     path.write_text(source.replace(old, new))
 
 
+def patch_line_images(editor, markdown):
+    state = editor / "state.go"
+    replace(state, "\tTextBackgrounds []TextBackground", """	TextBackgrounds []TextBackground
+	// LineImages are previews placed below their lines of source.
+	LineImages []LineImage""")
+    replace(state, "textBgs: st.TextBackgrounds, diffBase:", "textBgs: st.TextBackgrounds, lineImages: st.LineImages, diffBase:")
+    ed = editor / "editor.go"
+    replace(ed, "\ttextBgs       []TextBackground", "\ttextBgs       []TextBackground\n\tlineImages    []LineImage")
+    replace(ed, "\tview  view\n", "\tview  view\n\timages imageLayout\n")
+    replace(editor / "display.go", "\tblockHeader\n", "\tblockHeader\n\tblockImage\n")
+    paint = editor / "paint.go"
+    replace(paint, """		blocks = ds.blocks()
+	}
+	v.heights.setHidden""", """		blocks = ds.blocks()
+	} else {
+		blocks = ed.images.update(ed.o.lineImages, ww, v.text.LineCount())
+	}
+	v.heights.setHidden""")
+    replace(paint, "if ed.o.decor == nil || len(ed.view.heights.blocks) == 0 {", "if len(ed.view.heights.blocks) == 0 {")
+    replace(paint, """	if ed.o.decor == nil {
+		return
+	}
+	br := ui.Rect""", """	br := ui.Rect""")
+    replace(paint, """	ed.o.decor.paintBlock(p, ed, b, br, top)""", """	if b.kind == blockImage {
+		img := b.id.(blockPicture)
+		br.X += ed.textX
+		br.Y += imageGap
+		br.W, br.H = img.width, br.H-2*imageGap
+		p.Image(img.src, br, ui.Contain)
+	} else if ed.o.decor != nil {
+		ed.o.decor.paintBlock(p, ed, b, br, top)
+	}""")
+
+    img = markdown / "image.go"
+    replace(img, """// imageEntry starts loading the image the first time a view needs it.
+func (st *viewState) imageEntry(c *ui.Context, url string) *imageEntry {
+	o := st.o""", """// Image returns the cached image and starts loading it if needed. The
+// window is invalidated when loading finishes.
+func (o *Options) Image(c *ui.Context, url string) ui.ImageSource {
+	src, _ := o.imageEntry(c, url).result()
+	return src
+}
+
+// CachedImage reads the image cache without starting a load.
+func (o *Options) CachedImage(url string) ui.ImageSource {
+	if v, ok := o.images.Load(url); ok {
+		src, _ := v.(*imageEntry).result()
+		return src
+	}
+	return nil
+}
+
+// imageEntry starts loading the image the first time a view needs it.
+func (o *Options) imageEntry(c *ui.Context, url string) *imageEntry {""")
+    replace(img, "st.imageEntry(c,", "st.o.imageEntry(c,", count=2)
+
+
+def patch_line_number_width(editor):
+    state = editor / "state.go"
+    replace(state, "\tLineNumbers LineNumbers\n", """	LineNumbers LineNumbers
+	// MinLineNumberDigits reserves room for at least this many digits.
+	// Zero keeps the default of three.
+	MinLineNumberDigits int
+""")
+    replace(state, "noInputMethod: st.NoInputMethod, minDigits: 3,", "noInputMethod: st.NoInputMethod, minDigits: minDigits,")
+    replace(state, "\treturn options{\n\t\treadOnly: st.ReadOnly,", """	minDigits := st.MinLineNumberDigits
+	if minDigits <= 0 {
+		minDigits = 3
+	}
+	return options{
+		readOnly: st.ReadOnly,""")
+
+
 def patch_diff(editor):
     # An aligned hunk needs the pairing offset up front. Only painted
     # rows need their two lines tokenized and compared.

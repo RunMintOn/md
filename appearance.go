@@ -149,11 +149,12 @@ func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
 	s.paperEdge = s.ui.Text.Alpha(.06)
 	s.liveSource = s.source
 	s.liveSource.Background = s.paper
-	for _, k := range []editor.TokenKind{editor.TokenHeading, editor.TokenStrong, editor.TokenEmphasis} {
-		s.liveSource.Tokens[k] = editor.TokenStyle{
-			Color: s.source.Text, Bold: k != editor.TokenEmphasis, Italic: k == editor.TokenEmphasis,
-		}
+	heading, marker := ui.Hex("#245D78"), ui.Hex("#925337")
+	if pageDark {
+		heading, marker = ui.Hex("#9CDAFA"), ui.Hex("#D7977F")
 	}
+	s.liveSource.Tokens[editor.TokenHeading].Color = heading
+	s.liveSource.Tokens[editor.TokenPunctuation].Color = marker
 	prose := *markdown.DefaultTheme(&s.pageUI)
 	prose.FontSize, prose.LineHeight, prose.BlockSpacing = proseSize, proseLineHeight, .86
 	prose.Headings = proseHeadings

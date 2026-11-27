@@ -14,15 +14,17 @@
 | --- | --- | --- |
 | `ui/editor/diffview.go` | `readOnly: old \|\| !d.Editable` → `readOnly: !d.Editable` | 让 Diff 左侧可编辑 |
 | `ui/editor/diffmodel.go`、`diffside.go`、`difflayout.go`、`view.go` | 按绘制的行计算词级差异，批量测量换行高度 | 加快粘贴大量文本后的更新 |
-| `ui/editor/lexers.go`、`syntax_test.go` | Markdown lexer 把 `#`、行内代码反引号、链接 `[]()` 切成独立 token；测试期望同步改成切分后的结果 | 让标点能单独着色（接近 MarkEdit）；不改测试则 `TestTokenizers` 变红 |
+| `ui/editor/lexers.go`、`syntax_test.go` | Markdown lexer 把 `#`、强调定界符、反引号和链接 `[]()` 切成独立 token，测试期望同步切分 | 标点和正文可分别着色 |
 | `ui/markdown/view.go` | `Options.ObserveBlock`、`Options.DecorateSpans` 两个回调 + 调用点 | 阅读模式跳转定位、搜索高亮 |
 | `ui/markdown/code.go` | 代码块按 chunk 应用 `DecorateSpans` | 高亮能落进代码块 |
 | `ui/markdown/image.go`、`spans.go`、`view.go`、`table.go`、`copy.go` | 段落内的图片复用行内对象和异步图片缓存 | 在同一段落中显示文字和图片 |
-| `ui/markdown/theme.go`、`view.go`、`table.go` | 可选的标题字体和横线表格 | 主题可指定标题字体，当前 Mixed 和 Preview 均用系统字体 |
+| `ui/markdown/theme.go`、`view.go`、`table.go` | 可选的标题字体和横线表格 | Preview 主题可指定标题字体 |
 | `ui/editor/diffview.go`、`diffparts.go`、`diffside.go` | 分栏纸头、间距、折叠区间的分栏宽度及空缺行背景 | 共用 Diff 滚动、编辑和拖动手柄，折叠条各自收在纸内 |
 | `ui/editor/state.go`、`editor.go`、`build.go`、`parts.go`、`find.go` | 外置查找条、源码命中范围 | 纸头下方放置原生查找条。分栏预览使用与源码相同的一套命中 |
 | `ui/editor/state.go`、`editor.go`、`paint.go` | 文本边距、当前行边缘标记、圆角选区与背景、绘制光标滑行 | 排版正文列，同时把滚动条留在边缘。保留真实光标位置给命令与输入法 |
+| `ui/editor/state.go` | `MinLineNumberDigits` | Mixed 的行号宽度随实际位数变化，其它编辑器沿用三位最小宽度 |
 | `ui/markdown/view.go`、`code.go` | `Options.DecorateSourceSpan` | 用段落的复制映射和代码行的源码偏移画分栏命中 |
+| `ui/editor/{state,editor,display,paint,line_images}.go`、`ui/markdown/image.go` | `State.LineImages` 和共享图片缓存 | Mixed 图片与源码共用滚动和可见行布局 |
 | `ui/colorpicker.go`、`api_gen.go` | `ColorWell` 的不透明模式 | 主题色取色保留 HSB、色值和色板，透明度固定为 100% |
 
 所有补丁都经 `replace()` 校验匹配次数，**匹配串必须和上游源码逐字节一致**，命中数不为 1 会直接报错退出。
@@ -61,7 +63,7 @@
 - **`markdown/theme.go` + `view.go`：`HeadingStyle.Font`**。结构体加字段；`defaultBlock` 的 Heading 分支在 `h.Font != ""` 时写 `s.font`。空字符串继承正文，现有主题不受影响。
 - **`markdown/theme.go` + `table.go`：`TableRulesOnly`**。去掉网格外框与竖线，列宽乘 `max(1, viewport/content)` 铺满正文列。视口宽度在 `scroll.Draw` 里比对，差超过 `0.25` 点才 `c.Invalidate()`，防每帧重绘。**先画一帧才知道视口宽度，首帧按 scale=1 布局**，截图与断言要等第二帧。
 - **`editor/diffview.go`：`DiffSplitDecoration`**。`Gap` 进 `widths`（`free := w - gap`）、`room` 与手柄宽度，`HeaderHeight` 从 `eds[i].layout` 的可用高度里减去，`Handle` 的 `Left` 用 `(grip-gap)/2` 补正。分隔行与查找栏放进 `Top(header)` 的 `Clip` 覆盖层，坐标仍相对文本视口。分栏纸的圆角、背景与标题由 `Pane` 和 `Header` 回调构建。
-Mixed 用上游 `State.SetReplacements` 收起选区外的标记，取代原 `SetSyntaxMasks` 补丁。替换随文本编辑移动，应用会在选区或文档改变时重新计算显示范围。
+`State.LineImages` 把图片作为源码行下方的编辑器块参与高度计算。保持图片宽高比，随编辑区可用宽度重新布局。高度索引以切片身份识别更新，`imageLayout` 在尺寸或内容变化时返回新切片。`Options.Image` 和 `CachedImage` 让 Mixed 与 Preview 共用同一份异步加载结果。
 
 不要在 `.build/mygo` 手改：每次 `make` 都会被脚本覆盖。也不要改 GOMODCACHE，`go test -overlay` 无法覆盖那里（Go 直接拒绝），复制 + modfile 是唯一可行方案。
 

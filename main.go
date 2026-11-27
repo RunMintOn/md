@@ -33,7 +33,7 @@ type tab struct {
 	splitScroll             ui.ScrollState
 	sourcePane              ui.Handle
 	sourceScroll            float64
-	syntax                  mixedSyntax
+	mixed                   mixedPresentation
 	lastEdit                int
 	focusSource             bool
 	findOptions             bool
@@ -401,23 +401,21 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 		d.source.LineNumbers = editor.LineNumbersOff
 	}
 	live := t.mode == mixedMode
+	first, last := d.source.VisibleLines()
 	d.source.GutterActiveLine = d.isMarkdown()
 	d.source.RoundedSelection = true
 	d.source.SmoothCaret = d.isMarkdown()
 	d.source.TextInset = 0
+	d.source.MinLineNumberDigits = 0
 	if live {
 		d.source.Theme = &style.liveSource
-		d.source.TextInset = max(previewInset(width), (width-previewMeasure)/2)
-		d.source.Font.Family = "system-ui"
-		d.source.Font.Size *= proseSize / sourceFont.Size
-		d.source.LineHeight *= proseLineHeight / sourceLineHeight
-		d.source.LineNumbers = editor.LineNumbersOff
-		t.applyMixedSyntax(a.editorFont(), style.readingTheme(a.zoom, width, false))
-	} else if t.syntax.active {
-		d.source.SetReplacements(nil)
+		d.source.MinLineNumberDigits = 1
+		t.applyMixed(c, style.reading[0][normalZoom].CodeBackground, first, last)
+	} else if t.mixed.active {
 		d.source.SetLineStyles(nil)
 		d.source.TextBackgrounds = nil
-		t.syntax.active = false
+		d.source.LineImages = nil
+		t.mixed.active = false
 	}
 	d.opts.Theme = style.readingTheme(a.zoom, previewWidth, split && d.source.FindOpen())
 	ui.Column(c.Key("document")).Fill().MinWidth(0).MinHeight(0).Children(func() {
@@ -447,10 +445,17 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 				}
 				left, right, top := sourceInset(sourceWidth), float32(4), float32(12)
 				if live {
-					left, right, top = 0, 0, previewTopInset
+					left, top = 0, previewTopInset
 				}
 				ui.Column(page.Key("source-body")).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Padding(top, right, 5, left).Children(func() {
 					edit := editor.View(page.Key("source"), &d.source).Fill().Label(label).Bind(&t.sourcePane)
+					if live && len(t.mixed.images) > 0 {
+						edit.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+							if from, to := d.source.VisibleLines(); from != first || to != last {
+								page.Invalidate()
+							}
+						})
+					}
 					if !d.source.FindOpen() {
 						edit.AutoFocus()
 					}

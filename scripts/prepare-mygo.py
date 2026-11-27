@@ -4,7 +4,7 @@ import shutil
 import stat
 import subprocess
 
-from mygo_views import patch_editor_paint, patch_color_well, patch_diff, patch_diff_panes, patch_inline_images, patch_paper_find, replace
+from mygo_views import patch_editor_paint, patch_color_well, patch_diff, patch_diff_panes, patch_inline_images, patch_line_images, patch_line_number_width, patch_paper_find, replace
 
 subprocess.run(["go", "mod", "download", "github.com/egoist/mygo"], check=True)
 module = pathlib.Path(subprocess.check_output(
@@ -41,6 +41,12 @@ replace(target,
 			out.add(i+run+end+run, TokenPunctuation)""",
 )
 replace(target,
+    "			out.add(i+run+end+run, kind)",
+    """			out.add(i+run, TokenPunctuation)
+			out.add(i+run+end, kind)
+			out.add(i+run+end+run, TokenPunctuation)""",
+)
+replace(target,
     """			out.add(start, TokenText)
 			out.add(close+1, TokenLink)""",
     """			out.add(start, TokenText)
@@ -59,7 +65,7 @@ replace(target,
 # The tokenizer test describes both upstream and our deliberate token split.
 replace(local / "ui/editor/syntax_test.go",
     "heading(# Title) / text(Some)em(*em*)text(and)strong(**strong**)code(`code`)link([link])str((url))",
-    "punct(#)heading(Title) / text(Some)em(*em*)text(and)strong(**strong**)punct(`)code(code)punct(`)punct([)link(link)punct(]()link(url)punct())",
+    "punct(#)heading(Title) / text(Some)punct(*)em(em)punct(*)text(and)punct(**)strong(strong)punct(**)punct(`)code(code)punct(`)punct([)link(link)punct(]()link(url)punct())",
 )
 target = local / "ui/markdown/view.go"
 replace(local / "ui/markdown/theme.go",
@@ -191,6 +197,11 @@ patch_diff_panes(local / "ui/editor")
 patch_inline_images(local / "ui/markdown")
 patch_paper_find(local / "ui/editor", local / "ui/markdown")
 patch_editor_paint(local / "ui/editor")
+patch_line_images(local / "ui/editor", local / "ui/markdown")
+patch_line_number_width(local / "ui/editor")
+editor_dir = local / "ui/editor"
+editor_dir.chmod(editor_dir.stat().st_mode | stat.S_IWUSR)
+shutil.copyfile(pathlib.Path(__file__).with_name("mygo_line_images.go.txt"), editor_dir / "line_images.go")
 patch_color_well(local / "ui")
 shutil.copyfile("go.mod", build / "editor.mod")
 shutil.copyfile("go.sum", build / "editor.sum")

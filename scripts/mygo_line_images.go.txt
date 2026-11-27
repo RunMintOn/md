@@ -1,0 +1,60 @@
+package editor
+
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// LineImage is displayed below a source line, without adding any text or
+// caret stops. Its size is limited to the text viewport and to MaxHeight
+// DIPs if positive. The app updates Line when the buffer changes.
+type LineImage struct {
+	Line      int
+	Source    ui.ImageSource
+	MaxHeight float32
+}
+
+type imageLayout struct {
+	width  float32
+	lines  int
+	input  []LineImage
+	blocks []block
+}
+
+type blockPicture struct {
+	src   ui.ImageSource
+	width float32
+}
+
+const imageGap = 6
+
+func (m *imageLayout) update(images []LineImage, width float32, lines int) []block {
+	if len(images) == 0 {
+		*m = imageLayout{}
+		return nil
+	}
+	if m.width == width && m.lines == lines && slices.Equal(m.input, images) {
+		return m.blocks
+	}
+	m.width, m.lines = width, lines
+	m.input = append(m.input[:0], images...)
+	// The height index uses the slice identity to detect unchanged blocks.
+	// Give it fresh storage whenever the input or viewport changes.
+	m.blocks = make([]block, 0, len(images))
+	for _, img := range images {
+		w, h := ui.ImageSize(img.Source)
+		if img.Line < 0 || img.Line >= lines || w <= 0 || h <= 0 || width <= 0 {
+			continue
+		}
+		scale := min(1, width/w)
+		if img.MaxHeight > 0 {
+			scale = min(scale, img.MaxHeight/h)
+		}
+		m.blocks = append(m.blocks, block{
+			line: img.Line, below: true, height: h*scale + 2*imageGap, kind: blockImage,
+			id: blockPicture{src: img.Source, width: w * scale},
+		})
+	}
+	return m.blocks
+}

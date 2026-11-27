@@ -156,6 +156,95 @@ func TestPreviewRendersImageInText(t *testing.T) {
 	}
 }
 
+func TestMixedShowsImageBelowEditableSource(t *testing.T) {
+	const (
+		reference = "![Photo][asset]"
+		source    = "# Notes\n\n" + reference + "\nAfter\n\n[asset]: photo.png\n\n"
+	)
+	src := source + strings.Repeat("More text\n", 30)
+	dir := t.TempDir()
+	photo := image.NewRGBA(image.Rect(0, 0, 740, 222))
+	left := color.RGBA{R: 255, B: 255, A: 255}
+	right := color.RGBA{G: 255, B: 255, A: 255}
+	draw.Draw(photo, image.Rect(0, 0, 370, 222), image.NewUniform(left), image.Point{}, draw.Src)
+	draw.Draw(photo, image.Rect(370, 0, 740, 222), image.NewUniform(right), image.Point{}, draw.Src)
+	var data bytes.Buffer
+	if err := png.Encode(&data, photo); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "photo.png"), data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("relative reference", func(t *testing.T) {
+		a := &application{drawing: newDrawing()}
+		a.add([]byte(src), filepath.Join(dir, "notes.md"))
+		tab := a.active
+		tab.setMode(mixedMode)
+		view := ui.NewTester(a.view, 520, 420)
+		deadline := time.Now().Add(3 * time.Second)
+		for tab.doc.opts.CachedImage("photo.png") == nil && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		view.Frame()
+		e := &tab.doc.source
+		box, ok := view.Find("Live Markdown editor")
+		if !ok {
+			t.Fatal("Mixed editor is missing")
+		}
+		imageBounds := func() image.Rectangle {
+			got := view.Image()
+			var bounds image.Rectangle
+			var foundLeft, foundRight bool
+			for y := got.Rect.Min.Y; y < got.Rect.Max.Y; y++ {
+				for x := got.Rect.Min.X; x < got.Rect.Max.X; x++ {
+					c := got.RGBAAt(x, y)
+					foundLeft = foundLeft || c == left
+					foundRight = foundRight || c == right
+					if c == left || c == right {
+						bounds = bounds.Union(image.Rect(x, y, x+1, y+1))
+					}
+				}
+			}
+			if !foundLeft || !foundRight {
+				return image.Rectangle{}
+			}
+			return bounds
+		}
+		before := imageBounds()
+		following := box.Y + float32(e.LineTop(3))
+		if before.Empty() || before.Min.Y <= int(box.Y+float32(e.LineTop(2))) || before.Max.Y >= int(following) {
+			t.Fatalf("image should fit between its Markdown line and the next line, got %v", before)
+		}
+		view.SetSize(920, 600)
+		wide := imageBounds()
+		if wide.Dx() <= before.Dx() || wide.Dx() > photo.Rect.Dx() {
+			t.Fatalf("image did not grow to fit the wider window: %v → %v", before, wide)
+		}
+		view.Scroll(box.X+100, box.Y+120, 0, 40)
+		if after := imageBounds(); after.Min.Y >= wide.Min.Y || after.Dx() != wide.Dx() {
+			t.Fatalf("preview did not scroll with the editor: %v → %v", wide, after)
+		}
+		e.Select(len("# Notes\n\n"), len("# Notes\n\n")+len(reference))
+		view.Frame()
+		if got := e.SelectedText(); got != reference {
+			t.Fatalf("image source is not selectable: %q", got)
+		}
+		if imageBounds().Empty() {
+			t.Fatal("selecting the Markdown hid the image")
+		}
+		view.Key(0, ui.KeyDown)
+		if pos := e.CursorPos(); pos.Line != 3 {
+			t.Fatalf("vertical navigation stopped in the preview: %+v", pos)
+		}
+		if err := view.Click("Source"); err != nil {
+			t.Fatal(err)
+		}
+		if tab.mode != sourceMode || !imageBounds().Empty() || tab.doc.markdown() != src {
+			t.Fatal("switching to Source should remove the picture without changing the text")
+		}
+	})
+}
+
 func TestSaveAsRebasesImagesOutsideCode(t *testing.T) {
 	src := "![Photo](photo.png \"caption\")\n\n![Reference][img]\n\n[img]: <two words.jpg>\n\n" +
 		"`![example](local.png)`\n\n```md\n![example](local.png)\n```\n"
