@@ -6,6 +6,7 @@
 - 改 MyGo 相关代码、升级依赖、用到陌生 API：先读 `docs/mygo.md`（`prepare-mygo.py` 的补丁清单与失效条件、可用 API 事实、踩坑）。
 - 查看真实窗口或更新本机安装版时读 `docs/dogfood.md`。应用改动验证通过后，按其中的安装步骤更新 `~/Applications/md.app`。
 - 预览里图片、公式与查找高亮共用行内对象与 `DecorateSpans` / `DecorateSourceSpan`，改其中一处先读 `docs/mygo.md` 的补丁适用条件；Diff 粘贴性能用 `BenchmarkDiffPaste` 复测。
+- 改窗口、桌面（Space）、Dock 唤出与焦点相关的行为：先读 `docs/spaces.md`（`MoveToActiveSpace` 的取舍、已验证的失败改法、桌面取证手法）。
 - 改动界面后要对照画板，照 `docs/paper-ui.md`「画板」的取图与 `.build` overlay 取样流程，不要往仓库加临时截图测试。
 
 ## 入口
@@ -68,7 +69,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 - 启动台图标已在本机安装版验证并刷新缓存；与其他 Dock 邻居的并排观感仍需人眼判断，见 `docs/dogfood.md`「安装版验证」。
 - `Default Apps` 已离屏验证逐项设置、取消后保留恢复记录和跨重启恢复。系统确认与 Finder 双击待真机验证。
-- Dock 跨桌面移动已接入 AppKit。仍需验证在另一普通桌面点击 Dock 后，原窗口会移到当前桌面并保留标签和草稿。
+- Dock 跨桌面唤出已验证（2026-11）：在另一普通桌面点 Dock，原窗口移动到当前桌面，标签与草稿保留。代价是切回该桌面时前台可能被别的应用拿走，原因、已验证的失败改法与未尝试的私人 API 路线见 `docs/spaces.md`。
 - 系统保存/打开面板、Finder 双击与「打开方式」、真实剪贴板粘贴。
 - 真实 Finder 拖放、系统菜单快捷键在真实窗口里的触发、中文输入法、触控板滚动与大文件（MB 级）性能。
 - 本轮按组件对齐的界面只过了离屏断言：大纲两态、分栏查找与预览命中、标签悬停/拖放/溢出、Diff 行数与折叠都未在真窗口走查。
