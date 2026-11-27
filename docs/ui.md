@@ -47,9 +47,13 @@
 ## Mixed：连续编辑与图片预览（`mixed.go`）
 
 - Mixed 与 Source 共用一个 `d.source`。键入、选择、撤销和保存均基于源码偏移。Markdown 标记始终可编辑，按编辑器偏好显示行号、字体和折行。正文占用编辑区可用宽度。
-- `mixedPresentation` 按 `Buffer.Version()` 缓存解析结果和图片位置。`SetLineStyles` 放大标题，语法主题给标题文字与标点分别着色。行内代码用圆角底色。
-- 图片挂在对应源码行下方，保持宽高比，最大为可用正文宽度和 360 点高。只在视口附近发起加载，复用 Preview 的图片缓存。已加载的图片离开视口后继续占据原有高度。
+- 标记始终可见、不在光标附近展开或收起。原因：旧实现按选区折叠，拖选进入折叠范围时行数变化，拖动中的落点跟着偏移；链接地址一类长标记展开后重新换行，光标位移不稳定。
+- 标题按 `mixedHeadingSizeDiffs = {5, 3, 1, 0, 0, 0}` 叠加在 `sourceFont.Size` 上（照 MarkEdit 的 `editor.headerFontSizeDiffs` 默认值），字重 650，行高 `min(1.32, LineHeight)`。叠加基准用 `sourceFont.Size` 而非当前字号，所以缩放和编辑器字号设置会一起生效。
+- 语法着色在 `appearance.go` 的 `liveSource`：标题文字 `#245D78`（暗纸 `#9CDAFA`），标点 `#925337`（暗纸 `#D7977F`）。`**` 与 `*` 的定界符由 lexer 切分成 `TokenPunctuation`，粗体文字走 `TokenStrong` 的 Bold。
+- 图片挂在对应源码行下方，保持宽高比，最大为可用正文宽度和 360 点高，上下各 6 点间距。只在可见行 `±16` 行内发起加载，窗口外的图继续从缓存取。已加载的图片离开视口后仍占原高度，避免滚动时页面跳动并重生跳动。
+- Mixed 的行号最小宽度设为 1 位（`MinLineNumberDigits`），否则 19 行的文档也会留三位行号槽。Source 与其它视图仍为 3 位。
 - Mixed 的表格与代码块按源码展示。Preview 提供完整排版。
+- 验证入口：`TestMixedEditsAcrossParagraphsWithoutLeavingEditor`（标记不折叠、可跨段编辑与撤销）、`TestMixedKeepsWrappedLinkLayoutWhenSelectionMoves`（选区移动不改变换行）、`TestMixedShowsImageBelowEditableSource`（图片位置、窄窗缩放、滚动、切回 Source）。
 
 ## 空状态与文案
 

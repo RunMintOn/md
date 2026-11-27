@@ -29,6 +29,8 @@
 
 所有补丁都经 `replace()` 校验匹配次数，**匹配串必须和上游源码逐字节一致**，命中数不为 1 会直接报错退出。
 
+新增的 Go 文件（如 `ui/editor/line_images.go`）放在 `scripts/mygo_line_images.go.txt`，脚本 `chmod u+w` 后复制进包目录。`.build/mygo` 是只读模块副本，不能直接往里写文件；`.txt` 已列入 `Makefile` 的 `.build/editor.mod` 依赖，改它即触发重建。
+
 **坑：`go build -overlay` 只能新增 `.go`。** 新增 `.m` 会失败：cgo 把相对文件名原样交给 clang，overlay 不参与，报 `clang: error: no such file or directory`。临时 Objective-C 只能先写进包目录，编完删掉。诊断用 Go 文件用 overlay 挂在 `.build` 下即可，不污染工作区。
 
 ## 升级 MyGo
@@ -63,7 +65,11 @@
 - **`markdown/theme.go` + `view.go`：`HeadingStyle.Font`**。结构体加字段；`defaultBlock` 的 Heading 分支在 `h.Font != ""` 时写 `s.font`。空字符串继承正文，现有主题不受影响。
 - **`markdown/theme.go` + `table.go`：`TableRulesOnly`**。去掉网格外框与竖线，列宽乘 `max(1, viewport/content)` 铺满正文列。视口宽度在 `scroll.Draw` 里比对，差超过 `0.25` 点才 `c.Invalidate()`，防每帧重绘。**先画一帧才知道视口宽度，首帧按 scale=1 布局**，截图与断言要等第二帧。
 - **`editor/diffview.go`：`DiffSplitDecoration`**。`Gap` 进 `widths`（`free := w - gap`）、`room` 与手柄宽度，`HeaderHeight` 从 `eds[i].layout` 的可用高度里减去，`Handle` 的 `Left` 用 `(grip-gap)/2` 补正。分隔行与查找栏放进 `Top(header)` 的 `Clip` 覆盖层，坐标仍相对文本视口。分栏纸的圆角、背景与标题由 `Pane` 和 `Header` 回调构建。
-`State.LineImages` 把图片作为源码行下方的编辑器块参与高度计算。保持图片宽高比，随编辑区可用宽度重新布局。高度索引以切片身份识别更新，`imageLayout` 在尺寸或内容变化时返回新切片。`Options.Image` 和 `CachedImage` 让 Mixed 与 Preview 共用同一份异步加载结果。
+`State.LineImages` 把图片作为源码行下方的编辑器块参与高度计算。`Options.Image` 和 `CachedImage` 让 Mixed 与 Preview 共用同一份异步加载结果。
+
+- **`heights.setBlocks` 按切片身份判断是否需要重排**（比较 `&blocks[0]` 与上次的 `src`）。`imageLayout.update` 在宽度、行数或图片列表变化时 `make` 一块新 storage 再返回，复用旧切片会让改了尺寸的图片沿用旧高度。
+- `line_images.go` 的 `blockImage` 在 `paint.go` 里由编辑器自己绘制，不经过 `decor`。为此 `paintLines` 与 `paintBlock` 去掉了 `ed.o.decor == nil` 的提前返回，Diff 路径仍走 `decor.paintBlock`。
+- 图片宽度取布局期的换行宽度 `ww`（已扣除行号与滚动条），高度上限由调用方的 `MaxHeight` 决定。改 `TextInset` 或行号宽度后图片宽度会跟着变，不需要单独同步。
 
 不要在 `.build/mygo` 手改：每次 `make` 都会被脚本覆盖。也不要改 GOMODCACHE，`go test -overlay` 无法覆盖那里（Go 直接拒绝），复制 + modfile 是唯一可行方案。
 
@@ -107,6 +113,8 @@ go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 ## 已踩过的坑
 
 - **`view.styled` 在 v0.10.0 恒为真**：它由主题 token 的 Bold/Italic 得出。判断某行是否真的要 shaping／带样式，用 `v.hl != nil && v.styled`；只看 `v.styled` 会让纯文本批量换行测量全部退回逐行 shaping。
+- **`synctest.Test` 里不要用 `view.Frame()` 等异步图片加载。** `Frame` 会一直推进到没有待办帧，而图片 goroutine 完成后 `Services.Invalidate` 又请求新帧，测试会挂到 `go test` 的 10 分钟超时，堆栈停在 `synctest.Run`、`TestMixedShowsImageBelowEditableSource`。改用普通 `t.Run`，`time.Sleep` 轮询 `d.opts.CachedImage(url)` 后再 `view.Frame()`。
+- **`ui.Tester` 不吃窗口级快捷键。** `⌘1` 等视图切换在 `workspaceShortcuts` 与菜单里，`view.Key(ui.Cmd, ui.Key1)` 不会切视图，断言前会一直停留在 Mixed。测试里用 `view.Click("Source")` 或直接调 `setMode`。
 - **`ui.Tester` 自己判连击**：`Click` 与 `ClickAt` 走同一个 click counter，短时间同一位置连点会变成双击（选中一个词）甚至三击（选中整段）。先 `view.Click("Mixed")` 再在同一按钮位置 `ClickAt` 断言光标会失败。测试里直接调应用的 `setMode(...)` 切视图，`NewTester` 之后再打点。
 - **`SetReplacements` 的折叠范围里点击**：`fromDisp` 把范围中间的显示位置映射回源码起点，所以点折叠后的列表文字，光标落在该范围开头；行内靠后的位置按显示列近似，可能与源码列有偏差。断言用上界（`Col <= len(前缀)`）而不是精确值。
 - **`ui.SVG` 不画 SVG `<text>` 与 marker**：Pele 输出必须先光栅化（见 `AGENTS.md` 渲染一节）。

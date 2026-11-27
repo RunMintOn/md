@@ -57,6 +57,8 @@ ditto dist/md.app "$scratch/md.app"
 
 替换后核对三件事：`codesign --verify --strict`、`cmp` 新旧二进制与 `go version -m` 里的 `dep github.com/egoist/mygo` 版本、`open -g -a` 启动后用 `CGWindowListCopyWindowInfo` 确认有该 pid 的 layer 0 主窗口。
 
+已验证（2026-11，Mixed 改版）：先 `ditto dist/md.app` 到 `$HOME/Applications/.md-install.*` 暂存并校验签名，备份 `workspace.json`，再 `kill -TERM` 并按 0.25 秒轮询到进程消失（`OnBeforeQuit` 已写出会话），然后 `renameatx_np` 交换、把旧包移到 `.build/previous-install.*`。无草稿时全程在几秒内完成，退出后无残留实例。
+
 可直接复用的换包片段（本机验证过三次，均为原子交换）：
 
 ```sh

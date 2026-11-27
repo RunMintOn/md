@@ -22,7 +22,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 构建机制（改依赖前必读）
 
-- `scripts/prepare-mygo.py` 把固定版本的 MyGo 复制到 `.build/mygo` 并应用[补丁](docs/mygo.md)。编译统一用 `-modfile=.build/editor.mod`。
+- `scripts/prepare-mygo.py` 把固定版本的 MyGo 复制到 `.build/mygo` 并应用[补丁](docs/mygo.md)。新增的 Go 文件以 `scripts/mygo_line_images.go.txt` 这类模板放进包里。编译统一用 `-modfile=.build/editor.mod`。
 - 不要改 GOMODCACHE。`go test -overlay` 无法替换 GOMODCACHE 下的文件（Go 直接拒绝），必须用复制 + modfile 方案。
 - `.build/`、`dist/`、`assets/*.js` 不进版本库；`assets/` 由 `npm run build`（esbuild）生成并 `go:embed`。
 
@@ -43,7 +43,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 混合编辑（`mixed.go`）
 
-- 改 Mixed 的标题、语法着色或图片位置前，读 `docs/ui.md` 的 Mixed 一节。Mixed 与 Source 共用 `editor.State`，图片占用源码行下方的独立高度。
+- 改 Mixed 的标题、语法着色或图片位置前，读 `docs/ui.md` 的 Mixed 一节。Mixed 与 Source 共用 `editor.State`，图片是源码行下方的编辑器块（`State.LineImages`），规则见 `docs/mygo.md`。
 - 预览排版参数、进入/离开预览的滚动与选区恢复在 `docs/ui.md`。空状态一律留白，不要加复述状态的提示文案。
 - 设置窗口、外观与偏好持久化在 `settings.go`，值写 `PathUserData/settings.json`。
 
