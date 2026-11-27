@@ -62,7 +62,7 @@
 ## 空状态与文案
 
 - 空文档不画 placeholder、空白占位或「没有内容」类说明。已删 `Start writing…`、`Nothing to preview yet.`、`No headings yet`、`Add text`，保存成功也不再写状态条。
-- 保留必要的反馈：磁盘冲突提示、错误消息、查找结果计数。
+- 保留必要的反馈：磁盘冲突提示、错误消息、查找结果计数。状态条带 `RoleStatus`，`view` 对变化的 `a.status` 调一次 `c.Announce`；新出现的状态节点本身不会被读屏读出，只靠角色不够。`TestStatusIsAnnounced` 守着这一条。
 - 原因：用户认为这些文案只是复述眼前状态，要求「没内容就留白」。新增提示前先确认它带来新信息或可操作入口。
 
 ## 预览排版与来回定位
@@ -104,6 +104,7 @@
 - Format 菜单用 `⌘B` / `⌘I` / `⌘K` / `⇧⌘C` / `⇧⌘X`，标题 `⌥⌘1`–`⌥⌘6`、正文 `⌥⌘0`，列表 `⇧⌘7/8/9`，引用 `⇧⌘.`。`⌘K` 做成菜单项后，MyGo 的 `⌘K` 折叠和弦不再可达，Markdown 里没有需要它的场合。
 - `⌘=`/`⌘-`/`⌘0` 缩放（`zoomLevels` 九档，`normalZoom = 3`），`⌘G` / `⌘⇧G` 在阅读模式步进查找。
 - 键位定义集中在 `shortcuts.go` 的常量与 `shortcutGroups`，菜单与设置里的 Shortcuts 页读同一份，`keycaps` 负责把 `CmdOrCtrl+Shift+T` 写成 `⇧⌘T`。`TestMenuCarriesTheShortcutTable` 盯住两边不漂移。
+- Format 命令在 `format.go`：行内标记再按一次去掉，空选区插入成对标记并把光标放中间；行首命令保留缩进，标题命令替换已有层级；一次命令只产生一步撤销。Preview 与非 Markdown 只出状态提示、不改文本。见 `format_test.go`。
 - **坑：菜单 accelerator 解析不了 `CmdOrCtrl+Plus`**（`mygo/internal/darwin` 只把单字符或具名键转成 keyEquivalent），所以放大改用 `CmdOrCtrl+=`。
 - 自动换行是应用级 `markdownNoWrap`，在 `documentView` 里写给源码与 Mixed 共用的 `d.source.SoftWrap`。Diff 用独立的 `DiffState.Wrap`（`TestMarkdownWrapAndDiffAreIndependent`）。
 - 源码、Mixed 和分栏编辑区使用 `ScrollEndViewportFraction = .5`，滚到底时最后一行停在视口中间附近。点击下方留白会把光标放到文末。分栏预览按源码实际内容的滚动范围同步。

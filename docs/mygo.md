@@ -126,3 +126,5 @@ go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 - **`editor.LanguageFor(path)` 对未知扩展返回 nil**：`SetLanguage(nil)` 是纯文本。判断「是否 HTML」要比对 `LanguageFor("file.html")` 的指针，别用扩展名字符串比较散落各处。
 - **macOS 按文件名缓存包内图标**：换掉 `Contents/Resources/AppIcon.icns` 后 Finder 与 Dock 仍出旧图。改文件名 + 递增 `CFBundleVersion` 才生效，运行时再显式设置 `NSApp.applicationIconImage` / `NSDockTile` 兜底。细节见 `docs/ui.md`「应用图标与 Dock」。
 - **自定义 `NSApp.appearance` 后 `c.Theme().Dark` 不再反映偏好**：Light/Dark 设置要在自己画根视图时按偏好选样式。
+- **元素必须建在父容器的 `Children` 回调里。** 在回调外直接 `ui.TextInput(...)`，元素会挂到外层容器上：标签里的就地改名输入曾因此挂到 tab strip，输入框跑到标签之外并把整行布局带乱。修正方式是把输入包进 `region.Children(func(){ … })`。`TestDoubleClickTabRenamesAndEnterCommits` 守着这个位置。
+- **带 Shift 的标点或数字做菜单加速键时，实际匹配未验证。** `keyEquivalent` 只认单字符与具名键，`⇧⌘[`/`⇧⌘]`、`⇧⌘.`、`⌥⌘1–6` 这类组合只断言过字符串。真窗口验收先按 `⇧⌘[`，失配就换成不带 Shift 的键或改用可命名的键。

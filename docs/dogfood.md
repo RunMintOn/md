@@ -26,6 +26,18 @@ make dogfood   # 构建带 dogfood 标签的二进制，在临时目录跑脚本
 
 脚本末尾不能留下未保存的草稿（包括新建的 Diff），否则退出会停在确认面板上，进程挂住不返回。
 
+## 真窗口走查清单
+
+离屏截图能守住的不用重复看，这里只列 `ui.Tester` 覆盖不到、必须在真窗口按的：
+
+- 菜单键位逐个按：`⇧⌘[` / `⇧⌘]`、`⌃⌘←` / `⌃⌘→`、`⌥⌘1–6`、`⌥⌘0`、`⇧⌘7/8/9`、`⇧⌘.`、`⌘K`、`⌥⌘W`、`⇧⌘O`、`⇧⌘T`、`⇧⌘D`、`⇧⌘R`。带 Shift 的标点最容易在 NSMenuItem 上失配，失配的改法见 `docs/mygo.md`。
+- 标签：悬停把圆点换成叉、关闭叉的命中手感、双击改名、点别处提交、Esc 取消。
+- Format：Source / Mixed / Split 生效，Preview 与非 Markdown 文档只出状态提示、不改文本。
+- 中文输入法下的改名、`⌘B/I/K`，以及一次撤销。
+- 焦点环走顶栏、标签、编辑器、设置页签。
+- Mixed 里把 Mermaid 滚出再滚回，图高不跳。
+- 空文档、520 宽、浅色、深色各一遍。
+
 ## 写法（`dogfood.go`，`//go:build dogfood`）
 
 - `init()` 给 `main.go` 的 `startDogfood` 钩子赋值；带 `--dogfood <dir>` 时接管启动，返回 `true` 阻止正常启动。
@@ -76,6 +88,10 @@ mv "$scratch/md.app" ".build/previous-install.$stamp/md.app" && rmdir "$scratch"
 判断「能不能安全换掉正在用的实例」：给目标 pid 发 `SIGTERM` 即可，MyGo 的 `quitOnSignals` 会转成 `App.Quit()` 并走 `OnBeforeQuit`。**有未保存草稿时进程不会退出**，会停在自己的确认面板上（10 秒内 `kill -0` 仍成立）。据此决定停手让用户自己保存，而不是强杀。
 
 核对「装进去的是不是刚编出来的那份代码」时不要比 hash：`codesign` 会写入签名，同一份代码未签名与签过名的字节数不同。用 `cmp` 比候选包与安装包里的二进制（同源同签名），或用 `size -m` 比 `__text`、`__rodata`、`__data` 各段大小。
+
+## 最近一次安装
+
+2026-11-28 把 `be28334` 换入 `~/Applications/md.app`。用户实例先 `SIGTERM`，0.5 秒自行退出（无草稿）；`renameatx_np(RENAME_SWAP)` 原子换入，旧包与 `workspace.json` 留在 `.build/previous-install.20261128-034015`。核对通过：`codesign --verify --strict`、安装包与 `dist` 二进制 `cmp`/md5 一致、隔离 HOME 加 `-g` 启动后出现 layer 0 主窗口。真窗口按键验收未做，清单见「真窗口走查清单」。
 
 ## 安装版验证
 
