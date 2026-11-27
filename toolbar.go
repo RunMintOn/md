@@ -46,9 +46,9 @@ func quietButton(c *ui.Context, label string, disabled bool) ui.Element {
 	case disabled:
 		b.TextColor(theme.TextMuted.Alpha(.55))
 	case b.Pressed():
-		b.Background(theme.SurfacePressed).TextColor(theme.Text)
+		b.Background(theme.Text.Alpha(.11)).TextColor(theme.Text)
 	case b.Hovered():
-		b.Background(theme.SurfaceHover).TextColor(theme.Text)
+		b.Background(theme.Text.Alpha(.06)).TextColor(theme.Text)
 	}
 	return b
 }
@@ -190,9 +190,14 @@ func draftDot(c *ui.Context, ink ui.Color) {
 func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, compact bool) {
 	const overflowButton = 40
 	widths := make([]float32, len(a.tabs))
+	need := make([]float32, len(a.tabs))
 	for i, t := range a.tabs {
 		text, _ := c.MeasureText(0, ui.Span{Text: t.name(), Size: 12, Weight: 600})
-		widths[i] = text + 48
+		need[i] = text + 48
+		if t.dirty() {
+			need[i] += 8
+		}
+		widths[i] = need[i]
 	}
 	measure := func(maxWidth float32) float32 {
 		used := float32(6 + max(0, len(widths)-1)*4)
@@ -215,7 +220,7 @@ func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, 
 				var dragged, target *tab
 				var after bool
 				for i, t := range a.tabs {
-					tabView, drop, insertAfter := a.tabButton(c.Key(t), t, style, widths[i])
+					tabView, drop, insertAfter := a.tabButton(c.Key(t), t, style, widths[i], widths[i] < need[i])
 					if a.revealTab == t {
 						tabView.ScrollIntoView()
 						a.revealTab = nil
@@ -256,7 +261,7 @@ func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, 
 	})
 }
 
-func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width float32) (ui.Element, *tab, bool) {
+func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width float32, truncated bool) (ui.Element, *tab, bool) {
 	active, dirty := t == a.active, t.dirty()
 	theme := c.Theme()
 	region := ui.Row(c).AlignItems(ui.Center).Width(width).Shrink(0).
@@ -278,8 +283,12 @@ func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width
 		if dirty {
 			label += ", unsaved changes"
 		}
-		selectTab := quietButton(c.Key("select"), label, false).Role(ui.RoleTab).Checked(active).Tooltip(t.name()).
+		selectTab := quietButton(c.Key("select"), label, false).Role(ui.RoleTab).Checked(active).
 			Height(26).MinWidth(0).Grow(1).Gap(6).Padding(0, 0, 0, 2).Drag(t)
+		if truncated {
+			// Only a cut-off name needs the tip: the tab sits under it.
+			selectTab.Tooltip(t.name())
+		}
 		if selectTab.Dragging() {
 			selectTab.Background(theme.Text.Alpha(.075))
 		}
@@ -302,13 +311,13 @@ func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width
 			ui.Box(c).Width(3).Shrink(0)
 		}
 		label = "Close " + t.name()
-		close := quietButton(c.Key("close"), label, a.busy).Size(21, 24).Shrink(0).Tooltip(label)
-		closeInk := theme.TextMuted.Alpha(.7)
-		if hovered || selectTab.FocusVisible() || close.Focused() {
+		close := ui.ButtonBase(c).Role(ui.RoleButton).Label(label).Disabled(a.busy).Size(21, 24).Shrink(0)
+		closeInk := theme.TextMuted.Alpha(.55)
+		if hovered || close.Hovered() || selectTab.FocusVisible() || close.Focused() {
 			closeInk = theme.Text
 		}
 		close.Children(func() {
-			ui.Icon(c, closeIcon).Size(9, 9).TextColor(closeInk)
+			ui.Icon(c, closeIcon).Size(10, 10).TextColor(closeInk)
 		})
 		close.OnClick(func() { a.requestClose(t, false) })
 		if over && dragging != t {
