@@ -106,7 +106,7 @@
 
 - `documentLanguage(path)`：`.html/.htm/.xhtml` 等走 HTML 语言与 `htmlSource` 主题，其余一律 Markdown。**坑：曾把 `.html` 当 Markdown 高亮，整行标签刷成同一块亮绿，用户评价「雷人」。** 保存后也要重新 `SetLanguage`（`document.save`）。
 - Markdown 的当前行用高亮行号标记，关闭行号时在光标所在的显示行旁画短线。选区用贴合字符范围的圆角底色。单光标的绘制可以短暂滑行，键入、滚动定位和输入法仍读即时位置。
-- Source、Mixed 与 Preview 的统计是纸内右下角的角标：高 26、只左上圆角 10、右下角沿用纸张 9 点、上/左各一条白 6% 细线、底纹为纸色混入 2% 墨色、文字 10.5 点。它浮在纸上不占正文高度，窗口窄于 760 或纸窄于 230 时不显示。悬停给出完整统计。
+- Source、Mixed 与 Preview 的统计是纸内右下角的角标：高 26、只左上圆角 10、右下角沿用纸张 9 点、上/左各一条白 6% 细线、底纹为纸色混入 2% 墨色、文字 10.5 点。它浮在纸上不占正文高度，窗口窄于 760 或纸窄于 230 时不显示。悬停给出完整统计，代价是纸内右下角约 175×26 的点击不再落在正文上（原来这块是统计页脚，同样不可编辑）。
 - 预览里的代码块使用 `markdown.Theme.CodeColors = &source`，所以源码主题改动会同步到预览。
 
 ## 纸面阴影与分栏裁剪
@@ -123,6 +123,7 @@
 - Diff 分栏多了 34 点纸头，`Find("Text comparison")` 的外框从纸头开始，点文本行要加 `paperHeadHeight`。拖分隔线用 `Find("Divider")`。文档纸已无纸头，编辑器从纸顶以下 12 点（Mixed 与 Preview 14 点）起排。
 - `ui.Tester` 能力：`SetDark`、`SetScale`、`SetTitleBar`、`Find`（按 label）、`Click`、`Key`、`Press/Move/Release`（拖拽）、`DropFiles`、`HasText`、`Image`。
 - 缩放查看：`sips --resampleWidth 1000 in.png --out review.png`。
+- 看某个局部（图标、圆角、描边）要先裁后放大：`sips -c` 只能居中裁，先算偏移再用 image/png 裁一次、按整数倍放大，写成 `.build` 下的一次性 Go 小工具即可（本机无 Python PIL、无 ImageMagick）。取坐标用 `view.Find(label)` 打印的几何值，不要目测。
 - 从截图取色（本机无 ImageMagick、无 Python PIL）：
   ```sh
   swift -e 'import AppKit

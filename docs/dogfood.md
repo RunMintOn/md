@@ -57,6 +57,22 @@ ditto dist/md.app "$scratch/md.app"
 
 替换后核对三件事：`codesign --verify --strict`、`cmp` 新旧二进制与 `go version -m` 里的 `dep github.com/egoist/mygo` 版本、`open -g -a` 启动后用 `CGWindowListCopyWindowInfo` 确认有该 pid 的 layer 0 主窗口。
 
+可直接复用的换包片段（本机验证过三次，均为原子交换）：
+
+```sh
+stamp=$(date +%Y%m%d-%H%M%S)
+scratch=$(mktemp -d "$HOME/Applications/.md-install.XXXXXX")
+ditto dist/md.app "$scratch/md.app"
+mkdir -p ".build/previous-install.$stamp"
+cp "$HOME/Library/Application Support/Markdown Editor/workspace.json" ".build/previous-install.$stamp/"
+swift .build/swap.swift "$scratch/md.app" "$HOME/Applications/md.app"   # renameatx_np(AT_FDCWD, a, AT_FDCWD, b, UInt32(RENAME_SWAP))
+mv "$scratch/md.app" ".build/previous-install.$stamp/md.app" && rmdir "$scratch"
+```
+
+`swap.swift` 只有五句：`import Darwin`，取两个路径，`renameatx_np(AT_FDCWD, args[1], AT_FDCWD, args[2], UInt32(RENAME_SWAP))`，返回非 0 就 `perror` 退出。
+
+判断「能不能安全换掉正在用的实例」：给目标 pid 发 `SIGTERM` 即可，MyGo 的 `quitOnSignals` 会转成 `App.Quit()` 并走 `OnBeforeQuit`。**有未保存草稿时进程不会退出**，会停在自己的确认面板上（10 秒内 `kill -0` 仍成立）。据此决定停手让用户自己保存，而不是强杀。
+
 核对「装进去的是不是刚编出来的那份代码」时不要比 hash：`codesign` 会写入签名，同一份代码未签名与签过名的字节数不同。用 `cmp` 比候选包与安装包里的二进制（同源同签名），或用 `size -m` 比 `__text`、`__rodata`、`__data` 各段大小。
 
 ## 安装版验证
@@ -67,6 +83,14 @@ open -n -g --env "HOME=$home" -a "$HOME/Applications/md.app" "$PWD/.build/md-smo
 ```
 
 再用 `NSRunningApplication.runningApplications(withBundleIdentifier:)` 按 `bundleURL` 找到进程，`CGWindowListCopyWindowInfo` 确认有 layer 0 窗口，最后 `terminate()`。`-g` 不抢焦点，独立 `HOME` 不碰用户数据。
+
+要截真窗口（含交通灯）用窗口 id：
+
+```sh
+screencapture -x -o -l "$wid" shot.png    # wid 取自 CGWindowListCopyWindowInfo 的 kCGWindowNumber
+```
+
+`optionOnScreenOnly` 查不到主窗口时，换 `optionAll` 再看：窗口在别的 Space、被最小化或是刚启动都会出现这种差异。确认「跑的是刚装的那份」用 `ps -o lstart -p <pid>`，启动时间应晚于安装写入时间，再用 `cmp` 比二进制。
 
 **不要** 对用户正在使用的实例做自动化：会抢焦点，也可能触发草稿确认面板。
 

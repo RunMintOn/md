@@ -96,6 +96,11 @@ go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 - 输入：`ui.TextInput` 的 Enter 不会被 `Shortcut` 看到。要在输入框里处理 Enter，用 `OnTextKey(func(k ui.TextKey) bool)`（`k.Text()` 读当前文本）。同一帧里 `Shortcut(Shift,…)` 必须先于 `Shortcut(0,…)` 判断，否则无修饰键的分支吞掉带 Shift 的按键。
 - 测试：`ui.NewTester(viewFn, w, h)`，`Find(label)` 返回的是**元素 label**（`Text`/`Label`/`Tooltip`），重叠文本会命中最后一个；`Click` 按 label 中心点击，越界会报错。`view.Type()` 会把文本发给有焦点的输入。
 - 表格渲染：`markdown.Theme.TableMaxColumn` 是列宽上限（em），`TableCellPadding` 控制内边距；窄面板要缩这两个值，否则表格溢出。
+- 间距与圆角：`Padding/Margin(v...)` 是 CSS 写法，1 个值是四边、2 个是垂直/水平、**3 个是上/水平/下**、4 个是上右下左。`Radius(v...)` 同理，4 个值是左上、右上、右下、左下，可以只圆一个角。
+- 描边：`Border(width, color)` 画在元素边缘内侧且**占位**，子元素与内边距都被它挤进去 1 点。只画部分边用 `BorderWidth(top, right, bottom, left)`，例如分隔线 `BorderWidth(1, 0, 0, 0)`，颜色另用 `BorderColor` 设。
+- 绝对定位与圆角：`Absolute()` 子元素跟着父元素 `Clip()` + `Radius` 一起被裁。想把角标贴在纸的右下角且与纸的圆角吻合，给角标自己设 `Radius(10, 0, paperRadius, 0)`，不要指望裁切兜住外角。
+- `Tooltip(s)` 的气泡用 `theme.inverse()`：深色界面里是浅底深字的系统样式气泡，颜色跟随系统外观而不是应用主题。它同时写入 `Description`，所以别在可见文字旁再挂一次同名提示。提示气泡压在相邻行上，只有信息不重复时才值得挂。
+- `Theme.SurfaceHover/SurfacePressed` 是从 `Surface`（本应用里是纸张色）派生的。桌面层控件用它会出现近黑方块，桌面上的悬停底色改用 `Theme.Text.Alpha(.06)` 与 `.11`，浅纸内效果不变。
 
 ## 已踩过的坑
 
@@ -105,7 +110,8 @@ go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 - **`ui.SVG` 不画 SVG `<text>` 与 marker**：Pele 输出必须先光栅化（见 `AGENTS.md` 渲染一节）。
 - **AppKit 不支持 CSS 变量与样式表**：`renderer/pele.js` 必须内联展开 `var(--pele-*)`，否则全黑或透明。
 - **`.Menu(...)` 的视觉**：在按钮上开菜单会画成带下拉箭头的筛选器样式，连续摆放时底色会粘连。密集工具栏不要用菜单按钮，改成直接动作。
-- **隐藏标题栏下 traffic light 位置**：`TrafficLightPosition.Y` 影响 `c.TitleBar().Height`，把 Y 从 18 调到 12 才让 36 点标题栏居中；改完必须看 `TitleBar().Left` 是否仍留够左侧空间。
+- **隐藏标题栏下 traffic light 位置**：`TrafficLightPosition.Y` 影响 `c.TitleBar().Height`。当前 `{X: 16, Y: 11}` 让 12 点直径的三枚按钮在 36 点行内垂直居中（真窗口截图复核）；改完必须看 `TitleBar().Left` 是否仍留够左侧空间，以及两行顶栏时第二行是否压在按钮带下面。
+- **`Tooltip` 的浅底气泡与深色界面**：`inverse()` 取的是系统观感，深色纸面下仍出浅底气泡。它是 MyGo 的统一观感，不是主题没生效；嫌扎眼就去掉提示而不是改颜色。
 - **`editor.LanguageFor(path)` 对未知扩展返回 nil**：`SetLanguage(nil)` 是纯文本。判断「是否 HTML」要比对 `LanguageFor("file.html")` 的指针，别用扩展名字符串比较散落各处。
 - **macOS 按文件名缓存包内图标**：换掉 `Contents/Resources/AppIcon.icns` 后 Finder 与 Dock 仍出旧图。改文件名 + 递增 `CFBundleVersion` 才生效，运行时再显式设置 `NSApp.applicationIconImage` / `NSDockTile` 兜底。细节见 `docs/ui.md`「应用图标与 Dock」。
 - **自定义 `NSApp.appearance` 后 `c.Theme().Dark` 不再反映偏好**：Light/Dark 设置要在自己画根视图时按偏好选样式。
