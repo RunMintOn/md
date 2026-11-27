@@ -111,8 +111,8 @@ func groupedNumber(n int) string {
 	return b.String()
 }
 
-func (a *application) statisticsFooter(c *ui.Context, d *document, style *editorStyle, width float32) {
-	if a.prefs.HideStats || d.source.Buffer.Len() == 0 || width < 86 {
+func (a *application) paperStatistics(c *ui.Context, d *document, width float32) {
+	if a.prefs.HideStats || d.source.Buffer.Len() == 0 || width < 230 {
 		return
 	}
 	n, selected := d.statistics()
@@ -122,25 +122,21 @@ func (a *application) statisticsFooter(c *ui.Context, d *document, style *editor
 	if selected {
 		summary += " · Selection"
 	}
-	middle := fmt.Sprintf(" chars · %s Han · %s words · ≈ ", groupedNumber(n.han), groupedNumber(n.words))
-	if width < 380 || selected {
-		middle = " chars · ≈ "
-	}
-	suffix := " tokens"
+	label := fmt.Sprintf("%s chars  ·  ≈%s tokens", chars, tokens)
 	if selected {
-		suffix += " · Selection"
+		label = fmt.Sprintf("%s selected  ·  ≈%s tokens", chars, tokens)
 	}
-	emphasis := func(value string) ui.Span {
-		return ui.Span{Text: value, Weight: 600, Color: style.pageUI.Text, Size: 11}
+	budget := width - 162 // Leave the title, padding, Wrap, and Find their room.
+	fits := func(text string) bool {
+		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: 11})
+		return w <= budget
 	}
-	spans := []ui.Span{emphasis(chars), {Text: middle, Size: 11}, emphasis(tokens), {Text: suffix, Size: 11}}
-	inset := min(24, width*.06)
-	if needed, _ := c.MeasureText(0, spans...); needed > width-2*inset {
-		spans = []ui.Span{{Text: "≈ ", Size: 11}, emphasis(tokens), {Text: " tokens", Size: 11}}
+	if !fits(label) {
+		label = "≈" + tokens + " tokens"
+		if !fits(label) {
+			return
+		}
 	}
-	ui.Row(c.Key("statistics")).FillWidth().Height(29).Shrink(0).AlignItems(ui.Center).
-		Justify(ui.End).Padding(0, inset, 3).Children(func() {
-		ui.RichText(c, spans...).FontSize(11).TextColor(style.pageUI.TextMuted).
-			FontFeatures("tnum").SingleLine().Tooltip(summary)
-	})
+	ui.Text(c.Key("statistics"), label).Label("Document statistics").Shrink(0).Margin(0, 8, 0, 0).
+		FontSize(11).FontFeatures("tnum").TextColor(c.Theme().TextMuted).SingleLine().Tooltip(summary).Description(summary)
 }

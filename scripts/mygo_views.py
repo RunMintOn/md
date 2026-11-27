@@ -232,25 +232,161 @@ func (s *DiffSeparator) OriginalWidth() float32 { return s.oldWidth }
 		// A filler: hatched at -45°""")
 
 
-def patch_active_line(editor):
+def patch_editor_paint(editor):
     state = editor / "state.go"
-    replace(state, "\t// ExternalFindBar leaves placement",
-        """	// ActiveLineTextWidth limits the active line highlight to its text.
-	ActiveLineTextWidth bool
-	// ExternalFindBar leaves placement""")
-    replace(state, "activeLine: !st.NoActiveLine,",
-        "activeLine: !st.NoActiveLine, activeLineTextWidth: st.ActiveLineTextWidth,")
-    replace(editor / "editor.go", "\texternalFindBar   bool",
-        "\tactiveLineTextWidth bool\n\texternalFindBar   bool")
-    replace(editor / "paint.go", """		if active && !lineSelected {
+    replace(state, "\t// RenderFindBar, RenderGoToLine", """	// GutterActiveLine moves the current-line indicator out of the text.
+	GutterActiveLine bool
+	// TextInset is the minimum body inset on each side, in DIPs.
+	TextInset float32
+	// RoundedSelection softens the background of selected text.
+	RoundedSelection bool
+	// SmoothCaret eases only the painted caret, never its logical position.
+	SmoothCaret bool
+
+	// RenderFindBar, RenderGoToLine""")
+    replace(state, "\t\tplaceholder: st.Placeholder,",
+        """		gutterActiveLine: st.GutterActiveLine, textInset: st.TextInset,
+		roundedSelection: st.RoundedSelection, smoothCaret: st.SmoothCaret,
+		placeholder: st.Placeholder,""")
+    replace(state, "type TextBackground struct {\n\tStart, End int\n\tColor      ui.Color\n}", """type TextBackground struct {
+	Start, End int
+	Color      ui.Color
+	Rounded    bool
+}""")
+    replace(editor / "editor.go", "\t// The parts' render functions", """	gutterActiveLine bool
+	textInset        float32
+	roundedSelection bool
+	smoothCaret      bool
+	// The parts' render functions""")
+    replace(editor / "editor.go", "\t// barStyle is how", """	caretMotion caretMotion
+	// barStyle is how""")
+    paint = editor / "paint.go"
+    replace(paint, "\tcaretsOn    bool", """	caretsOn    bool
+	glideCaret  bool
+	caretTarget ui.Rect""")
+    replace(paint, "\ted.textX = ed.gutterW + pad", "\ted.textX = max(ed.gutterW+pad, ed.o.textInset)")
+    replace(paint, "ww := w - ed.textX - ed.trackWidth() - 4",
+        "ww := w - ed.textX - max(ed.trackWidth()+4, ed.o.textInset)")
+    replace(paint, "\ted.paintBlocks(p, r, &f)", """	// A primary press starts a selection gesture before placing its caret.
+	// Let that caret glide until the gesture actually extends the selection.
+	f.glideCaret = ed.o.smoothCaret && ed.o.cursorShape == CursorBar && ed.focused &&
+		len(ed.sels) == 1 && ed.sels[0].empty() && !ed.markedActive && !ed.scrollbar.active &&
+		(!ed.gesture.active || ed.gesture.mode == 0 && !ed.gesture.add) &&
+		!p.Preferences().ReduceMotion
+	ed.paintBlocks(p, r, &f)""")
+    replace(paint, "\t\ted.paintLines(p, r, &f)", """		ed.paintLines(p, r, &f)
+		ed.paintMovingCaret(p, &f)""")
+    replace(paint, """		if active && !lineSelected {
 			p.Fill(ui.Rect{X: textRect.X, Y: y, W: textRect.W, H: lh}, ct.ActiveLine, 0)
 		}""", """		if active && !lineSelected {
-			if ed.o.activeLineTextWidth {
-				ed.fillRange(p, f, l, row, ox, y, 0, len(l.disp), ct.ActiveLine, 0)
-			} else {
+			if !ed.o.gutterActiveLine {
 				p.Fill(ui.Rect{X: textRect.X, Y: y, W: textRect.W, H: lh}, ct.ActiveLine, 0)
+			} else if !ed.numbersOn() && ed.caretInRow(l, ri) {
+				h := min(12, lh-2)
+				p.Fill(ui.Rect{X: r.X + max(ed.gutterW, ed.textX - 6), Y: y + (lh-h)/2, W: 2, H: h}, ct.ActiveLineNumber.Alpha(.7), 1)
 			}
 		}""")
+    replace(paint, "if active && ed.o.decor == nil {\n\t\t\t\t\t\tcol = ct.ActiveLineNumber",
+        "if active && ed.o.decor == nil && (!ed.o.gutterActiveLine || ed.o.activeLine) {\n\t\t\t\t\t\tcol = ct.ActiveLineNumber")
+    replace(paint, "\t\t\ted.fillRange(p, f, l, row, ox, y, l.toDisp(a, false), l.toDisp(z, false), b.Color, 0)", """			da, dz := l.toDisp(a, false), l.toDisp(z, false)
+			if b.Rounded {
+				ed.paintSoftSelection(p, f, l, row, ox, y, da, dz, b.Color, false)
+			} else {
+				ed.fillRange(p, f, l, row, ox, y, da, dz, b.Color, 0)
+			}""")
+    replace(paint, """			ed.fillRange(p, f, l, row, ox, y, da, db, selColor, 0)
+			// Past the end of the line, the newline.
+			if s.end() > l.start+len(l.text) && ri == len(l.rows)-1 {""", """			newline := s.end() > l.start+len(l.text) && ri == len(l.rows)-1
+			if ed.o.roundedSelection {
+				ed.paintSoftSelection(p, f, l, row, ox, y, da, db, selColor, newline)
+				continue
+			}
+			ed.fillRange(p, f, l, row, ox, y, da, db, selColor, 0)
+			// Past the end of the line, the newline.
+			if newline {""")
+    replace(paint, "\t\tif f.caretsOn {", "\t\tif f.caretsOn || f.glideCaret {")
+    replace(paint, """					p.Fill(ui.Rect{X: x - 1, Y: y, W: 2, H: lh}, ct.Cursor, 0)""",
+        """					if ed.o.smoothCaret {
+						h := min(lh, l.ascent+l.descent+2)
+						r := ui.Rect{X: x - .75, Y: y + (lh-h)/2, W: 1.5, H: h}
+						if f.glideCaret {
+							f.caretTarget = r
+						} else {
+							p.Fill(r, ct.Cursor, .75)
+						}
+					} else {
+						p.Fill(ui.Rect{X: x - 1, Y: y, W: 2, H: lh}, ct.Cursor, 0)
+					}""")
+    replace(paint, "// caretWidth returns", """func (ed *editor) caretInRow(l *lineLayout, ri int) bool {
+	for _, s := range ed.sels {
+		if s.head >= l.start && s.head <= l.start+len(l.text) &&
+			l.rowOf(l.toDisp(s.head-l.start, true), s.head > s.anchor) == ri {
+			return true
+		}
+	}
+	return false
+}
+
+func (ed *editor) paintSoftSelection(p *ui.Painter, f *frame, l *lineLayout, row *rowLayout, ox, y float32, a, b int, col ui.Color, newline bool) {
+	f.rects = f.rects[:0]
+	if a < b {
+		f.rects = ed.view.rangeRects(l, row, a, b, f.rects)
+	}
+	if newline {
+		f.rects = append(f.rects, ui.Rect{X: row.indent + row.width, W: ed.view.charWidth * .6})
+	}
+	f.rects = mergeRects(f.rects)
+	h := min(l.rowHeight-2, l.ascent+l.descent+2)
+	if h <= 0 {
+		return
+	}
+	for _, r := range f.rects {
+		p.Fill(ui.Rect{X: ox + r.X, Y: y + (l.rowHeight-h)/2, W: r.W, H: h}, col, min(4, r.W/2))
+	}
+}
+
+type caretMotion struct {
+	view, from, to ui.Rect
+	x, y           float64
+	textX          float32
+	start          time.Time
+}
+
+const caretEaseTime = 75 * time.Millisecond
+
+func (g *caretMotion) position(now time.Time) ui.Rect {
+	u := min(1, max(0, float32(now.Sub(g.start))/float32(caretEaseTime)))
+	u = 1 - (1-u)*(1-u)*(1-u)
+	return ui.Rect{X: g.from.X + (g.to.X-g.from.X)*u, Y: g.from.Y + (g.to.Y-g.from.Y)*u,
+		W: g.to.W, H: g.from.H + (g.to.H-g.from.H)*u}
+}
+
+func (ed *editor) paintMovingCaret(p *ui.Painter, f *frame) {
+	g, target := &ed.caretMotion, f.caretTarget
+	if !f.glideCaret || target.H == 0 {
+		*g = caretMotion{}
+		return
+	}
+	now, r := p.Now(), target
+	if g.to.H == 0 || g.view != ed.r || g.x != float64(ed.scrollX) || g.y != ed.scrollY || g.textX != ed.textX {
+		*g = caretMotion{view: ed.r, from: target, to: target, x: float64(ed.scrollX), y: ed.scrollY, textX: ed.textX}
+	} else {
+		if g.to != target {
+			g.from, g.to, g.start = g.position(now), target, now
+		}
+		if now.Sub(g.start) < caretEaseTime {
+			r = g.position(now)
+			if f.caretsOn {
+				p.AnimationFrame()
+			}
+		}
+	}
+	if f.caretsOn {
+		p.Fill(r, ed.theme.Cursor, .75)
+	}
+}
+
+// caretWidth returns""")
 
 
 def patch_color_well(ui):

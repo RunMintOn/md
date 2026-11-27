@@ -3,11 +3,13 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestReadingShortcutsAndOutline(t *testing.T) {
@@ -94,6 +96,67 @@ func TestOutlineToggleStaysInPlace(t *testing.T) {
 	back, _ := view.Find("Markdown source")
 	if a.outline || back != closed {
 		t.Fatalf("the paper did not return to the collapsed layout: %+v", back)
+	}
+}
+
+func TestOutlineFollowsReadingPositionAfterJump(t *testing.T) {
+	a := &application{drawing: newDrawing(), outline: true}
+	prose := strings.Repeat("正文和 code paths stay here.\n\n", 16)
+	src := "# Opening\n\n" + prose + "## Second\n\n" + prose + "## Third\n\n" + prose
+	a.add([]byte(src), "outline.md")
+	tab := a.active
+	view := ui.NewTester(a.view, 900, 480)
+	click := func(label string) {
+		t.Helper()
+		if err := view.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		view.Frame()
+	}
+	click("Second")
+	if tab.activeHeading() != strings.Index(src, "## Second") || !view.Focused("Markdown source") {
+		t.Fatal("the outline jump should mark the target and keep source focus")
+	}
+	click("Preview")
+	view.Frame()
+	click("Third")
+	atThird := tab.scroll.Y
+	if atThird < 300 || tab.activeHeading() != strings.Index(src, "## Third") {
+		t.Fatalf("the preview did not settle on the selected heading (Y=%.0f)", atThird)
+	}
+	view.Wheel(480, 175, 0, -atThird)
+	view.Advance(time.Second)
+	view.Frame()
+	if tab.scroll.Y > 50 || tab.activeHeading() != 0 {
+		t.Fatalf("the outline is still pinned to the clicked heading (Y=%.0f, heading=%d)", tab.scroll.Y, tab.activeHeading())
+	}
+}
+
+func TestPreviewRoundTripRestoresMultipleSelections(t *testing.T) {
+	a := &application{drawing: newDrawing()}
+	src := "# Intro\n\n" + strings.Repeat("One two three.\n\n", 28)
+	a.add([]byte(src), "notes.md")
+	tab := a.active
+	tab.setMode(mixedMode)
+	view := ui.NewTester(a.view, 880, 440)
+	e := &tab.doc.source
+	from := strings.LastIndex(src, "One")
+	want := []editor.Selection{{Anchor: from, Head: from + 3}, {Anchor: from + 7, Head: from + 4}}
+	e.SetSelections(want...)
+	view.Frame()
+	y := e.ScrollY()
+	if y < 100 {
+		t.Fatalf("test did not scroll into the document: %.0f", y)
+	}
+	view.Key(ui.Cmd|ui.Shift, ui.KeyV)
+	view.Frame()
+	if tab.mode != previewMode || tab.scroll.Y < 100 {
+		t.Fatalf("preview did not enter at the reading location: mode=%d, y=%.0f", tab.mode, tab.scroll.Y)
+	}
+	view.Key(ui.Cmd|ui.Shift, ui.KeyV)
+	view.Frame()
+	if tab.mode != mixedMode || !slices.Equal(e.Selections(), want) || e.ScrollY() != y {
+		t.Fatalf("round trip restored mode=%d y=%.0f selections=%+v, want y=%.0f selections=%+v", tab.mode, e.ScrollY(), e.Selections(), y, want)
 	}
 }
 

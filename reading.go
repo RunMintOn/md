@@ -34,19 +34,24 @@ type readingFind struct {
 }
 
 type readingState struct {
-	previewViewport ui.Rect
-	doc             *parser.Document
-	version         uint64
-	headings        []heading
-	find            readingFind
-	outlineAt       int
-	target          int
-	pending         bool
-	previewAnchor   int
-	alignPreview    bool
-	alignY          *float32
-	matchColor      ui.Color
-	splitFind       splitFind
+	previewViewport  ui.Rect
+	doc              *parser.Document
+	version          uint64
+	headings         []heading
+	find             readingFind
+	outlineAt        int // Clicked heading, held until the document scrolls.
+	outlineY         float64
+	outlinePending   bool
+	previewSection   int
+	previewActive    int
+	target           int
+	pending          bool
+	previewAnchor    int
+	previewAnchorTop float32
+	alignPreview     bool
+	alignY           *float32
+	matchColor       ui.Color
+	splitFind        splitFind
 }
 
 func (t *tab) isReading() bool { return t.mode == previewMode }
@@ -60,6 +65,7 @@ func (t *tab) readingIndex() *parser.Document {
 		}
 		r.version = version
 		r.doc.Set(t.doc.markdown())
+		r.outlineAt, r.outlinePending = 0, false
 		r.headings = r.headings[:0]
 		for i := 1; i < r.doc.Len(); i++ {
 			b := r.doc.Block(i)
@@ -80,12 +86,19 @@ func (t *tab) setupReading() {
 	r := &t.reading
 	t.doc.opts.ObserveBlock = func(b *parser.Block, el ui.Element) {
 		start := b.Start
-		if t.mode == previewMode && r.alignPreview && start == r.previewAnchor {
+		if t.isReading() {
 			bounds, viewport := el.Bounds(), r.previewViewport
 			if bounds.W > 0 && viewport.H > 0 {
-				y := max(0, t.scroll.Y+bounds.Y-viewport.Y-previewTopInset)
-				r.alignY = &y
-				r.alignPreview = false
+				if b.Kind == parser.Heading && bounds.Y <= viewport.Y+48 {
+					r.previewSection = max(r.previewSection, start)
+				}
+				if r.outlinePending && start+1 == r.outlineAt {
+					y := min(t.scroll.MaxY, max(0, t.scroll.Y+bounds.Y-viewport.Y-18))
+					r.alignY, r.outlineY, r.outlinePending = &y, float64(y), false
+				} else if r.alignPreview && start == r.previewAnchor {
+					y := max(0, t.scroll.Y+bounds.Y-viewport.Y-previewTopInset-r.previewAnchorTop)
+					r.alignY, r.alignPreview = &y, false
+				}
 			}
 		}
 		if r.pending && start == r.target {
@@ -142,15 +155,19 @@ func highlightMatch(spans []ui.Span, start, end int, color ui.Color) []ui.Span {
 	return out
 }
 
-func (t *tab) topSourceOffset() int {
+func (t *tab) sourceOffsetAt(y float64) int {
 	e := &t.doc.source
-	y := e.ScrollY()
+	lines := e.Buffer.Snapshot()
+	after := sort.Search(lines.LineCount(), func(i int) bool { return e.LineTop(i) > y })
+	return lines.LineStart(max(0, after-1))
+}
+
+func (t *tab) topSourceOffset() int {
+	y := t.doc.source.ScrollY()
 	if y == 0 {
 		return 0
 	}
-	lines := e.Buffer.Snapshot()
-	after := sort.Search(lines.LineCount(), func(i int) bool { return e.LineTop(i) > y })
-	offset := lines.LineStart(max(0, after-1))
+	offset := t.sourceOffsetAt(y)
 	p := t.readingIndex()
 	best := 0
 	for i := range p.Children(0) {
@@ -231,18 +248,73 @@ func (t *tab) closeReadingFind() {
 	t.reading.find.focus = false
 }
 
-func outlineWidth(window float32) float32 { return min(208, max(146, window*.235)) }
+func outlineWidth(window float32) float32 { return min(218, max(116, window*.205)) }
 
-var outlineChevron = lineIcon(`<path d="m14 6-6 6 6 6"/>`)
+var outlineChevron = lineIcon(`<path d="m11 7-5 5 5 5m7-10-5 5 5 5"/>`)
+
+func (t *tab) updatePreviewOutline(c *ui.Context) {
+	r := &t.reading
+	if r.previewSection != r.previewActive || r.alignY != nil {
+		r.previewActive = r.previewSection
+		c.Invalidate()
+	}
+}
+
+func (t *tab) activeHeading() int {
+	r := &t.reading
+	e := &t.doc.source
+	y := e.ScrollY()
+	if t.isReading() {
+		y = float64(t.scroll.Y)
+	}
+	if r.outlineAt != 0 {
+		if r.outlinePending || r.alignY != nil || r.outlineY == y {
+			return r.outlineAt - 1
+		}
+		r.outlineAt = 0
+	}
+	if len(r.headings) == 0 {
+		return -1
+	}
+	if t.isReading() {
+		if r.previewActive < 0 {
+			return r.headings[0].offset
+		}
+		return r.previewActive
+	}
+	at := t.sourceOffsetAt(y + 48)
+	i := sort.Search(len(r.headings), func(i int) bool { return r.headings[i].offset > at })
+	return r.headings[max(0, i-1)].offset
+}
+
+func (t *tab) jumpToHeading(h heading) {
+	r, e := &t.reading, &t.doc.source
+	r.outlineAt = h.offset + 1
+	if t.isReading() {
+		r.alignPreview, r.pending, r.outlinePending = false, false, true
+		return
+	}
+	line := e.Buffer.Snapshot().LineOf(h.offset)
+	e.SetScrollY(e.LineTop(line) - 18)
+	r.outlineY = e.ScrollY()
+	if t.mode == splitMode {
+		r.reveal(h.offset)
+	}
+}
 
 func (a *application) outlineView(c *ui.Context, t *tab, width float32) {
-	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Padding(2, 0, 0, 0).
+	theme := c.Theme()
+	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Padding(1, 0, 0, 0).
 		Children(func() {
 			ui.Row(c.Key("outline-head")).Height(paperHeadHeight).Shrink(0).AlignItems(ui.Center).Children(func() {
-				btn := quietButton(c.Key("outline"), "Outline", false).Size(22, 22).
+				tip := "Expand outline"
+				if a.outline {
+					tip = "Collapse outline"
+				}
+				btn := quietButton(c.Key("outline"), "Outline", false).Size(28, 28).Tooltip(tip).KeepFocus().
 					Role(ui.RoleToggleButton).Expanded(a.outline).Checked(a.outline)
 				btn.Children(func() {
-					icon := ui.Icon(c, outlineChevron).Size(14, 14)
+					icon := ui.Icon(c, outlineChevron).Size(17, 17)
 					if !a.outline {
 						icon.Rotate(180)
 					}
@@ -254,39 +326,31 @@ func (a *application) outlineView(c *ui.Context, t *tab, width float32) {
 			}
 			t.readingIndex()
 			headings := t.reading.headings
+			active := t.activeHeading()
+			top := 6
+			for _, h := range headings {
+				top = min(top, h.level)
+			}
 			ui.Scroll(c).Fill().Children(func() {
 				ui.Column(c).FillWidth().Children(func() {
-					for i, h := range headings {
-						nested := i+1 < len(headings) && headings[i+1].level > h.level
-						indent := min(float32(h.level-1)*22, max(0, width-88))
-						if nested {
-							indent += 16
-						}
+					for _, h := range headings {
+						indent := 8 + min(float32(h.level-top)*12, max(0, width-88))
 						item := quietButton(c.Key(h.offset), h.label, false).FillWidth().MinWidth(0).
-							Height(31).Justify(ui.Start).Padding(0, 4, 0, indent)
-						active := t.reading.outlineAt == h.offset+1 || t.reading.outlineAt == 0 && i == 0
+							Height(28).Justify(ui.Start).Padding(0, 6, 0, indent).KeepFocus()
 						weight := 400
-						if active {
+						if h.offset == active {
 							weight = 600
-							item.TextColor(c.Theme().Text)
+							item.Current(ui.CurrentLocation).Background(theme.Accent.Alpha(.11)).TextColor(theme.Text)
 						}
 						item.Children(func() {
-							if nested {
-								ui.Box(c).Absolute().Left(indent-16).Top(10).Size(11, 11).PassThrough().Children(func() {
-									ui.Icon(c, downIcon).Size(11, 11)
-								})
+							if h.offset == active {
+								ui.Box(c.Key("current-section")).Absolute().Left(1).Top(6).Bottom(6).Width(2).
+									Radius(1).Background(theme.Focus).PassThrough()
 							}
-							ui.Text(c, h.label).FontSize(12.5).FontWeight(weight).MinWidth(0).SingleLine()
+							ui.Text(c, h.label).FontSize(13).FontWeight(weight).MinWidth(0).SingleLine()
 						})
 						item.OnClick(func() {
-							t.reading.outlineAt = h.offset + 1
-							if t.isReading() || t.mode == splitMode {
-								t.reading.reveal(h.offset)
-							}
-							if !t.isReading() {
-								line := t.doc.source.Buffer.Snapshot().LineOf(h.offset)
-								t.doc.source.ScrollTo(line)
-							}
+							t.jumpToHeading(h)
 							c.Invalidate()
 						})
 					}

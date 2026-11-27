@@ -15,10 +15,21 @@ const (
 	paperHeadHeight  = 34
 	previewMeasure   = 680
 	previewTopInset  = 14
-	sourceLineHeight = 22.5 / 13
+	sourceLineHeight = 1.57
+	proseSize        = 16
+	proseLineHeight  = 1.58
 )
 
-var sourceFont = ui.Font{Family: "monospace", Size: 13}
+var sourceFont = ui.Font{Family: "monospace", Size: 14}
+
+var proseHeadings = [6]markdown.HeadingStyle{
+	{Size: 1.82, Weight: 650, Top: 1.36, Bottom: .56},
+	{Size: 1.36, Weight: 650, Top: 1.32, Bottom: .46},
+	{Size: 1.14, Weight: 650, Top: 1.1, Bottom: .44},
+	{Size: 1, Weight: 650, Top: 1.05, Bottom: .40},
+	{Size: .94, Weight: 650, Top: 1, Bottom: .38},
+	{Size: .94, Weight: 600, Top: 1, Bottom: .38},
+}
 
 type paperStyleKey struct {
 	dark, bright bool
@@ -102,6 +113,9 @@ func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
 	s.pageUI.AccentText = paper
 	s.pageUI.Selection = s.pageUI.Accent.Alpha(.24)
 	s.pageUI.Spacing, s.pageUI.Radius = s.ui.Spacing, s.ui.Radius
+	s.pageUI.ScrollbarStyle = ui.ScrollbarStyle{
+		TrackWidth: 12, ThumbWidth: 4, Thumb: main.Alpha(.25), Hover: main.Alpha(.46), Active: main.Alpha(.58),
+	}
 	s.divider = main.Alpha(.14)
 	s.pageUI.Border = legible(outline, main, s.pageUI.SurfacePressed, 3)
 	if dark && brightPaper {
@@ -109,9 +123,9 @@ func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
 	}
 	s.source = *editor.DefaultTheme(&s.pageUI)
 	s.source.LineNumber = muted
+	s.source.ActiveLineNumber = s.pageUI.Accent
 	s.source.ActiveLine = current
 	if !pageDark {
-		s.source.ActiveLineNumber = ui.Hex("#9F432F")
 		s.source.Match, s.source.CurrentMatch = ui.Hex("#F6E7C9"), ui.Hex("#E9CF9A")
 		s.source.Added, s.source.Deleted = ui.Hex("#47724B"), ui.Hex("#A1523E")
 	}
@@ -132,19 +146,15 @@ func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
 		s.htmlSource.Tokens[editor.TokenComment] = s.htmlSource.Tokens[editor.TokenMeta]
 	}
 	s.liveSource = s.source
+	s.liveSource.Background = s.paper
 	for _, k := range []editor.TokenKind{editor.TokenHeading, editor.TokenStrong, editor.TokenEmphasis} {
 		s.liveSource.Tokens[k] = editor.TokenStyle{
 			Color: s.source.Text, Bold: k != editor.TokenEmphasis, Italic: k == editor.TokenEmphasis,
 		}
 	}
 	prose := *markdown.DefaultTheme(&s.pageUI)
-	prose.FontSize, prose.LineHeight, prose.BlockSpacing = 16, 1.8, 1.06
-	const serif = "Iowan Old Style, Songti SC, Georgia, serif"
-	prose.Headings[0] = markdown.HeadingStyle{Font: serif, Size: 2.31, Weight: 600, Top: 1.35, Bottom: 1.08}
-	prose.Headings[1] = markdown.HeadingStyle{Font: serif, Size: 1.38, Weight: 600, Top: 1.72, Bottom: .75}
-	for i := 2; i < len(prose.Headings); i++ {
-		prose.Headings[i].Font = serif
-	}
+	prose.FontSize, prose.LineHeight, prose.BlockSpacing = proseSize, proseLineHeight, .86
+	prose.Headings = proseHeadings
 	prose.Code, prose.CodeBackground = code, inlineCode
 	if color == themePresets[0].color {
 		prose.Link = link
@@ -156,7 +166,7 @@ func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
 	prose.TableRulesOnly = true
 	prose.TableCellPadding, prose.TableMaxColumn = [2]float32{.60, .48}, 18
 	compact := prose
-	compact.Headings[0].Size = 1.78
+	compact.Headings[0].Size = 1.56
 	compact.TableCellPadding, compact.TableMaxColumn = [2]float32{.30, .36}, 4.15
 	find := prose
 	find.FontSize, find.LineHeight, find.BlockSpacing = 14.5, 1.75, .96
@@ -206,7 +216,7 @@ func splitWidths(w, share float32) (left, right float32) {
 }
 
 func previewInset(width float32) float32 {
-	return min(32, max(12, width*.055))
+	return min(30, max(14, width*.045))
 }
 
 func desktop(c *ui.Context, style *editorStyle) ui.Element {

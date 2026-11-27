@@ -5,7 +5,7 @@
 ## 设计令牌（`appearance.go::newEditorStyle`）
 
 - `application.style` 按系统或所选外观、暗色纸面选项和 HSB 主题色缓存 `editorStyle`。桌面用 `ui`，纸内用 `pageUI`，所以暗色桌面可以承载亮纸和浅色渲染器配色。
-- 纸张外距 20 点，分栏纸之间约 18 点，纸头 34 点，纸张圆角 13 点。`SplitPercent` 会剪裁子面板，分栏纸的阴影由共用桌面绘制。
+- 文档纸距窗口边缘 8–14 点，Diff 为 20 点。分栏纸之间约 18 点，纸头 34 点，纸张圆角 13 点。`SplitPercent` 会剪裁子面板，分栏纸的阴影由共用桌面绘制。
 - `paper_colors.go` 存四套皮肤的画板渐变、六个取色预设和 HSB 推导。正文色与纸色按深浅指定。弱文字与强调色按相邻背景校正对比度。
 
 ## 工具栏（`toolbar.go`）
@@ -34,7 +34,8 @@
 - 查找匹配建在 parser 的 PlainText 上（段落、标题、表格单元格）或 `Lines()` 上（代码、HTML、数学块）。匹配偏移是块内偏移，`anchor` 是外层块起点（表格单元格用 table 起点），跳转靠 `reveal(anchor)`。
 - `reveal()` 设 `target` 并置 `pending`，渲染时由 `Options.ObserveBlock` 回调比对块起点，命中就 `el.ScrollIntoView()`。
 - 整页预览查找用 `Options.DecorateSpans` 处理渲染文本偏移，分栏用同一渲染器的源码偏移回调。两者都保留行内对象，主题提供普通和当前命中的颜色。见 `docs/mygo.md`。
-- 大纲展开时占 146–208 点，收起时占 30 点。箭头停在原位，可点击或用 `⌘⌥1`。标题跳转在源码定位行，在预览定位块，分栏同时处理两边。
+- 大纲当前项用 `Current(ui.CurrentLocation)` 表达语义，不再包 `RoleListItem`（会变成 `AXRow`）；`Selected(true)` 会强制涂 accent 底色，弱高亮用 `Checked` + 自设背景。
+- 大纲展开时占 116–218 点，收起时占 30 点。双箭头停在原位，可点击或用 `⌘⌥1`。标题行靠缩进显示层级。滚动正文时，高亮跟随视口顶部的章节。点标题立即高亮目标，保留编辑焦点。分栏同时定位两侧，以源码位置决定高亮。
 - **坑：源码编辑器不能再无条件 `AutoFocus()`。** 查找条打开时每帧抢焦点，输入框拿不到键盘。`main.go` 只在 `!d.source.FindOpen()` 时给它 AutoFocus。
 - 源码查找条由 `editor.State.BuildFindBar` 在纸内构建，`ExternalFindBar` 关掉编辑器自带的浮层。同一帧内先 BuildFindBar 再读 `CurrentFindMatch` / `VisitFindMatches`，它们读的是本帧刚算出的匹配。
 - Mixed 只在源码版本改变时更新解析结果，选区改变时筛出当前应隐藏的标记范围。
@@ -42,10 +43,11 @@
 ## Mixed：连续编辑与语法收起（`mixed.go`）
 
 - Mixed 与 Source 共用同一个 `d.source`，没有块编辑器、没有 `Done`。键入、选择、撤销、保存全在源码 offset 上。
-- `mixedSyntax` 按 `Buffer.Version()` 缓存 parser 结果；选区首尾行变化时才重筛替换范围。应用排版参数前调 `applyMixedSyntax()`，非 Mixed 或 HTML 文件调 `SetReplacements(nil)`。
-- **只收起选区之外的行**，光标所在行原样显示源码：编辑时随时能看到自己写的 Markdown。
+- `mixedSyntax` 按 `Buffer.Version()` 缓存 parser 结果、标记范围及所属的语法节点。光标进入某个节点时展开最内层相关标记，同一行的其他语法继续折叠。扩大选区时保留已经展开的标记，避免拖选期间换行变化。
 - 当前收起范围：ATX 标题的 `#` 前缀与闭尾、`*`/`_` 强调与粗体、删除线、链接文字外的括号与地址、行内代码反引号、无序列表 `-`→`•`。引用、表格、围栏代码块、HTML 保持源码。
-- 渲染态用 `style.liveSource`，采用系统字体、关闭行号、加大行距。标题行增大字号，围栏代码和表格源码用等宽字体。`editor.SetLineStyles` 在内容或字号改动后更新这些行的样式。
+- Mixed 与 Preview 共用纸色、正文列宽和标题字号比例。Mixed 关闭行号，段落之间用较短的空行。行内代码加圆角底色，围栏代码和表格源码用等宽字体。`editor.SetLineStyles` 在内容或排版参数改动后更新这些行的样式。
+- **坑：Mixed 的 `TextInset` 不能小于 `previewInset(width)`。** 正文列收窄后，编辑器侧边滚动条轨道（`trackWidth` + 4）会压在文字上，长行最右的字被截。左右外边距设 0、只靠 `TextInset` 收列是可行写法。
+- **坑：拖选扩选时不要重算折叠。** 若每次选区变化都按新光标位置展开标记，选区跨过折叠的 URL 或标题时行数会变，拖动中的指针落点随之偏移。`applyMixedSyntax` 在选区非空且文本未变时沿用 `m.revealed`。
 - 不要再改回「每块一个 `markdown.View` + 单独 editor」的做法：它把文档切成多个焦点，必须点铅笔进、点 Done 出，用户明确否决。
 - 已知取舍：表格与代码块在 Mixed 里是源码，完整排版看 Preview。
 
@@ -57,12 +59,12 @@
 
 ## 预览排版与来回定位
 
-- 预览列宽上限 680 点，分栏上限 620 点。正文 16 点、行高 1.8，标题用 Iowan Old Style 和 Songti SC，表格每行底部画横线。紧凑分栏减小一级标题与各表格列的宽度上限。
+- 预览列宽上限 680 点，分栏上限 620 点。正文 16 点、行高 1.58，标题沿用系统字体，表格每行底部画横线。紧凑分栏减小一级标题与各表格列的宽度上限。
 - `readingTheme(zoom, width, finding)` 选三档：宽度 `<305` 用紧凑档，分栏且查找条打开时用 14.5 点正文档（让同一句话在查找时仍在一两行内），其余用标准档。新增排版变体加在这个数组里，不要在调用处分条件。
-- 进入预览：`setMode` 记 `previewEntryY` 与 `previewEntrySelection`，用 `topSourceOffset()` 得到顶部块放 `reading.previewAnchor`。`ObserveBlock` 量到块 bounds 后写 `reading.alignY`，下一帧在 `TrackScroll` 之前赋值给 `ScrollState.Y`。
+- 进入预览：`setMode` 记滚动和所有选区，用 `topSourceOffset()` 得到顶部块及其相对视口的偏移。`ObserveBlock` 量到块 bounds 后写 `reading.alignY`，下一帧在 `TrackScroll` 之前赋值给 `ScrollState.Y`。
 - **坑：不要在 `ObserveBlock` 里直接写 `scroll.Y`，也不要 `ScrollState.ScrollTo`。** 前者会被当帧布局回写覆盖，后者依赖动画帧，离屏或静止的真窗口不推帧，会卡在文首。
 - 离开预览：先恢复选区（`previewEntrySelection`）再 `SetScrollY`。顺序相反时 `SetSelections` 的 reveal 会把滚动带偏，光标位置也跟着变。
-- 大纲跳转到预览位置仍走 `reveal()` + `pending`，不要与 `alignY` 混用。
+- 大纲在整页预览中把标题对齐到顶部附近，并在下次手动滚动前高亮点击项。查找和分栏的跳转仍用 `reveal()`，把目标带到视口之内。
 - Mermaid 和公式各自按需启动 JavaScriptCore 渲染环境。30 秒没有生成新图形就释放环境，已生成的图形继续从缓存读取。
 
 ## 设置窗口（`settings.go` / `settings_darwin.*`）
@@ -98,6 +100,8 @@
 ## 文档语言与高亮
 
 - `documentLanguage(path)`：`.html/.htm/.xhtml` 等走 HTML 语言与 `htmlSource` 主题，其余一律 Markdown。**坑：曾把 `.html` 当 Markdown 高亮，整行标签刷成同一块亮绿，用户评价「雷人」。** 保存后也要重新 `SetLanguage`（`document.save`）。
+- Markdown 的当前行用高亮行号标记，关闭行号时在光标所在的显示行旁画短线。选区用贴合字符范围的圆角底色。单光标的绘制可以短暂滑行，键入、滚动定位和输入法仍读即时位置。
+- Source 和 Mixed 的统计放在纸头右侧，窄窗会缩减内容。悬停可见完整统计。
 - 预览里的代码块使用 `markdown.Theme.CodeColors = &source`，所以源码主题改动会同步到预览。
 
 ## 纸面阴影与分栏裁剪
@@ -135,3 +139,9 @@
 | Mixed 是同一个编辑器 + 折叠标记，不是可点击启动的块 | 用户否决了逐块进出、每段一个 Done 的做法 |
 | 空状态一律留白 | 用户认为「没有内容」类提示是废话 |
 | Preview 只读，编辑在 Source/Mixed | 整页排版与光标编辑分开，避免交互冲突 |
+| 不放当前行整块底色，改用行号提示与边缘短线 | 长源码软换行后每行涂满，叠起来像误选了一整段 |
+| 统计放在纸头右侧，不再占纸底一行 | 右下角统计常年占 29 点正文高度，而它多数时候不用看 |
+| 标题不用衬线，Mixed 与 Preview 同一系统字体 | 三种视图切换时字号与视觉重心互相跳变 |
+| Preview 按正文块对齐，并恢复进入前的全部选区 | 两侧视口高度不同，按滚动比例对齐会漏掉一段正文 |
+| 光标只滑行绘制位置，逻辑位置即时 | 键入、滚动定位和输入法候选框不能跟动画走 |
+| Source 收窄右侧留白，把宽度还给正文 | 源码与正文一起读，宽行比窄列更省眼动 |

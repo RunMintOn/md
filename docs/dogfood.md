@@ -53,6 +53,8 @@ ditto dist/md.app "$scratch/md.app"
 
 替换后核对三件事：`codesign --verify --strict`、`cmp` 新旧二进制与 `go version -m` 里的 `dep github.com/egoist/mygo` 版本、`open -g -a` 启动后用 `CGWindowListCopyWindowInfo` 确认有该 pid 的 layer 0 主窗口。
 
+核对「装进去的是不是刚编出来的那份代码」时不要比 hash：`codesign` 会写入签名，同一份代码未签名与签过名的字节数不同。用 `cmp` 比候选包与安装包里的二进制（同源同签名），或用 `size -m` 比 `__text`、`__rodata`、`__data` 各段大小。
+
 ## 安装版验证
 
 ```sh

@@ -53,7 +53,7 @@ go test -modfile=.build/editor.mod -overlay=.build/paper-audit/overlay.json -run
 
 ## 配色与构图
 
-纸张离窗口左右和底边 20 点，纸头高 34 点，纸头横向间距上限 24 点。每张纸有自己的圆角和投在桌面上的阴影。预览纸比源码纸亮一档，预览标题用衬线字。
+文档纸离窗口左右和底边 8–14 点，Diff 为 20 点。纸头高 34 点，纸头横向间距上限 24 点。每张纸有自己的圆角和投在桌面上的阴影。Mixed 和 Preview 共用较亮一档的纸色，以及同一套系统字体标题比例。标题不用衬线、正文行高从 1.8 收到 1.58：三种视图切换时字号与视觉重心不再互相跳变。
 
 | 角色 | 浅纸 | 暗纸 |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ go test -modfile=.build/editor.mod -overlay=.build/paper-audit/overlay.json -run
 
 ## 源码统计
 
-默认显示在源码纸右下角，分栏只在左侧编辑纸显示。有选区时汇总选中文字。宽度不足时缩减统计项，完整结果可从提示查看。估算以 `≈` 标识。
+默认显示在 Source 和 Mixed 的纸头右侧，分栏只在左侧编辑纸显示。有选区时汇总选中文字。宽度不足时先收起字符数，再收起估算。完整结果可从提示查看。估算以 `≈` 标识。
 
 默认「Mixed」按每个汉字 1.4 token、其余每四个字符 1 token 计算。「Chinese prose」将汉字系数调为 1.5，「Code」将其余字符的系数调为每 3.5 个字符 1 token。自定义值表示每字符 token 数。统计只在本机计算。
 
@@ -81,6 +81,8 @@ go test -modfile=.build/editor.mod -overlay=.build/paper-audit/overlay.json -run
 「Restore previous app」恢复最近一次成功单项修改，记录跨重启保留。原应用消失或系统关联已另行变更时，恢复按钮说明原因。macOS 可能对每一项变更请求系统确认。
 
 ## 验收与安装
+
+Source / Mixed / Preview 统一这一轮的修前修后对照在 `.build/workspace-review/`：`*-before-after.png`（左旧右新）、`caret.mp4`（36 帧、60 fps 逐帧录制的光标滑行）、`frames/`（逐帧 PNG）、`md.app`（已签名测试包）。修前基线由 `git archive HEAD | tar -x` 到临时目录后用同一 probe 生成，probe 与 overlay 也在该目录。这些是临时产物，`make test` 不会重建，清理 `.build/` 前先另存。
 
 本轮按组件对照 Open Artifact。大纲、查找、标签、Diff、正文和设置的画板、修前与修后截图汇总在 `.build/paper-audit/修前修后.md`。修前代码基线为 `96501d3`。本地截图与画板路径见本文「画板」一节，清理 `.build/` 前先另存需要保留的材料。
 

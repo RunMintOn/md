@@ -18,13 +18,16 @@
 | `ui/markdown/view.go` | `Options.ObserveBlock`、`Options.DecorateSpans` 两个回调 + 调用点 | 阅读模式跳转定位、搜索高亮 |
 | `ui/markdown/code.go` | 代码块按 chunk 应用 `DecorateSpans` | 高亮能落进代码块 |
 | `ui/markdown/image.go`、`spans.go`、`view.go`、`table.go`、`copy.go` | 段落内的图片复用行内对象和异步图片缓存 | 在同一段落中显示文字和图片 |
-| `ui/markdown/theme.go`、`view.go`、`table.go` | 可选的标题字体和横线表格 | 预览正文仍用系统字体，标题用衬线 |
+| `ui/markdown/theme.go`、`view.go`、`table.go` | 可选的标题字体和横线表格 | 主题可指定标题字体，当前 Mixed 和 Preview 均用系统字体 |
 | `ui/editor/diffview.go`、`diffparts.go`、`diffside.go` | 分栏纸头、间距、折叠区间的分栏宽度及空缺行背景 | 共用 Diff 滚动、编辑和拖动手柄，折叠条各自收在纸内 |
-| `ui/editor/state.go`、`editor.go`、`build.go`、`parts.go`、`find.go`、`paint.go` | 外置查找条、源码命中范围、按文字宽度绘制当前行 | 纸头下方放置原生查找条。分栏预览使用与源码相同的一套命中 |
+| `ui/editor/state.go`、`editor.go`、`build.go`、`parts.go`、`find.go` | 外置查找条、源码命中范围 | 纸头下方放置原生查找条。分栏预览使用与源码相同的一套命中 |
+| `ui/editor/state.go`、`editor.go`、`paint.go` | 文本边距、当前行边缘标记、圆角选区与背景、绘制光标滑行 | 排版正文列，同时把滚动条留在边缘。保留真实光标位置给命令与输入法 |
 | `ui/markdown/view.go`、`code.go` | `Options.DecorateSourceSpan` | 用段落的复制映射和代码行的源码偏移画分栏命中 |
 | `ui/colorpicker.go`、`api_gen.go` | `ColorWell` 的不透明模式 | 主题色取色保留 HSB、色值和色板，透明度固定为 100% |
 
 所有补丁都经 `replace()` 校验匹配次数，**匹配串必须和上游源码逐字节一致**，命中数不为 1 会直接报错退出。
+
+**坑：`go build -overlay` 只能新增 `.go`。** 新增 `.m` 会失败：cgo 把相对文件名原样交给 clang，overlay 不参与，报 `clang: error: no such file or directory`。临时 Objective-C 只能先写进包目录，编完删掉。诊断用 Go 文件用 overlay 挂在 `.build` 下即可，不污染工作区。
 
 ## 升级 MyGo
 
@@ -42,8 +45,15 @@
 - 行内图片复用 `copy.go` 里原本给行内公式用的对象机制。`Options.InlineImageWidth` 由 `main.go` 按分栏宽度传入，0 表示窗口宽度。窄列（引用、列表、表格单元格）在 `inlineImageWidth` 里收缩。段落缓存键里包含宽度和等待图片的加载状态，图片加载完成后自动重建。
 - `DecorateSpans` 用于查找高亮，`reading.go::highlightMatch` 跳过 `ObjectWidth != 0` 的 span，避免把行内对象切断。`DecorateSourceSpan` 是它的互斥替代：两者同时设时段落只走源码版（因为 `DecorateSpans` 已会把 spans 切碎，与 `para.marks` 不再一一对应），代码块仍走 `DecorateSpans`。
 - 分栏查找用 `State.BuildFindBar` 构建源码查找条，后续才读取 `CurrentFindMatch` 和 `VisitFindMatches`。后两者读本帧查找的字节区间，依赖按源码顺序排列的结果。渲染侧把 `para.marks` 与原始 span 一一对应，替换样式时保留文字与行内对象的顺序。代码块按 `Document.Line` 的起点推进源码偏移，带合成缩进的行保守跳过高亮。
+- `SmoothCaret` 的不变量：光标逻辑位置必须即时。滑行只在单个空选区、`CursorShape == CursorBar`、编辑器有焦点、无输入法组字、系统未要求减弱动态时生效（`paint.go` 里 `f.glideCaret`）。鼠标主键按下时 MyGo 立即设置 `gesture.active`，即使只是单击。字符选择手势仍可滑行，拖出非空选区时立即跟随指针。`caretMotion` 在画布矩形、`scrollX/Y` 或 `textX` 变化时重置。同一视口内长距离点击也可滑行。绘制走 `paintMovingCaret`，缓动 75 ms、三次 ease-out。键入目标、滚动定位和输入法候选框始终读 `sels`。
+- `paintSoftSelection` 依赖 `l.ascent`、`l.descent` 与 `rowHeight`：行内代码和选区因此比整行矮，`fillRange` 的整行高涂法不再适用于这两处。改行高或字体时要一起看这两个值，凭 `lh` 直接居中会让圆角压到文字。
 - `ExternalFindBar` 只做两件事：`build.go` 与 `paint.go` 不再自动构建/测量浮层，`buildFindBar` 拆出 `drawFindBar` 供 `BuildFindBar` 复用。编辑器仍在 `View` 里处理 Cmd+G 与 `Cancel`，所以查找框失焦（如点回正文）后快捷步进仍有效。
-- `ActiveLineTextWidth` 把当前行底色从整行改为只包文字（`fillRange`），默认关闭。它与 `decor != nil`（Diff）互斥，在 Diff 侧不生效。
+- 排版与取色相关的补丁统一由 `scripts/mygo_views.py::patch_editor_paint` 打进 `ui/editor/{state,editor,paint}.go`（原函数名 `patch_active_line`，已改名，grep 旧名不会命中）。加四个默认关闭的选项：
+  - `GutterActiveLine` 去掉正文里的当前行整块底色，保留当前行号的提示；关闭行号时只在光标所在的**显示行**（`caretInRow` 比对行内行号）旁画 2 点短线。整行底色涂满的写法见 `paintLine` 的 `!ed.o.gutterActiveLine` 分支。
+  - `TextInset` 设 `textX = max(gutterW+pad, TextInset)`，换行宽度留出同量右侧空间（`max(trackWidth+4, TextInset)`），滚动条仍在纸边。**有行号时不起作用**，`gutterW` 已大于常用值。
+  - `RoundedSelection` 让选区走 `paintSoftSelection`：矩形按文字高度收窄 2 点、竖直居中、圆角 `min(4, W/2)`，行尾换行用小方块补一格。
+  - `SmoothCaret` 只滑行**绘制**位置，见下方不变量。
+  - `TextBackground` 新增 `Rounded bool`，同一个 `paintSoftSelection` 画行内代码底色。
 - Diff 的 `SplitDecoration` 只作用于分栏。修改间距时，侧栏布局、绘制宽度、手柄和键盘步进共用 `d.split.gap`。折叠行与查找控件的覆盖层以纸头底部为坐标原点。
 
 纸堆版新增的补丁都靠逐字节匹配，上游一改就报错退出，按报错给出的文件与匹配串重写即可：

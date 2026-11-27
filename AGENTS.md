@@ -75,3 +75,4 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 - 本轮按组件对齐的界面只过了离屏断言：大纲两态、分栏查找与预览命中、标签悬停/拖放/溢出、Diff 行数与折叠都未在真窗口走查。
 - 收尾时一次 `make test` 收到 `SIGTRAP`（故障线程 `JSC Heap Collector Thread`），后续七次复测全通过，原因未定。复现步骤见 `docs/paper-ui.md`「下次验证与安装」。
 - 公式在多行块、复杂 TeX（`\begin{align}` 等）未逐一验证。
+- Source / Mixed / Preview 统一这一轮只过了离屏断言与逐帧录制：光标滑行的真实手感、Mixed 内联展开在真实输入法下的表现、纸头统计在窄窗的收缩、圆角选区与行内代码底色的 Retina 观感都未在真窗口走查。这批改动已编进 `~/Applications/md.app`（2026-11-27 安装）。

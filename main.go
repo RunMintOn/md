@@ -38,7 +38,7 @@ type tab struct {
 	focusSource             bool
 	findOptions             bool
 	previewEntryY           float64
-	previewEntrySelection   editor.Selection
+	previewEntrySelection   []editor.Selection
 	restorePreviewSelection bool
 	reading                 readingState
 	restoreY                *float64
@@ -319,21 +319,25 @@ func (a *application) view(c *ui.Context) {
 	}
 	window.Children(func() {
 		a.toolbar(c, t, style)
-		ui.Column(c.Key(t)).Fill().MinHeight(0).Padding(2, paperMargin, paperMargin).Children(func() {
+		w, _ := c.Size()
+		margin := float32(paperMargin)
+		if t.doc != nil {
+			margin = min(14, max(8, w*.015))
+		}
+		ui.Column(c.Key(t)).Fill().MinHeight(0).Padding(2, margin, margin).Children(func() {
 			if t.doc == nil {
 				a.diffView(c.Key(t), t.diff, style)
 				return
 			}
 			tc := c.Key(t)
 			ui.Row(tc.Key("workspace")).Fill().MinHeight(0).Children(func() {
-				w, _ := c.Size()
-				w -= 2 * paperMargin
+				w := w - 2*margin
 				if t.doc.isMarkdown() {
 					width := float32(30)
 					if a.outline {
 						width = outlineWidth(w)
 					}
-					gap := min(float32(16), w*.025)
+					gap := min(float32(12), w*.021)
 					a.outlineView(tc, t, width)
 					ui.Box(tc).Width(gap).Shrink(0)
 					w -= width + gap
@@ -361,8 +365,11 @@ func (t *tab) setMode(mode int) {
 	if mode == previewMode {
 		t.lastEdit = t.mode
 		t.previewEntryY = t.doc.source.ScrollY()
-		t.previewEntrySelection = t.doc.source.Selection()
+		t.previewEntrySelection = t.doc.source.Selections()
 		offset := t.topSourceOffset()
+		e := &t.doc.source
+		line := e.Buffer.Snapshot().LineOf(offset)
+		t.reading.previewAnchorTop = float32(max(-48, e.LineTop(line)-e.ScrollY()))
 		t.reading.pending = false
 		t.reading.alignY = nil
 		t.scroll = ui.ScrollState{}
@@ -379,6 +386,7 @@ func (t *tab) setMode(mode int) {
 		t.focusSource = true
 	}
 	t.mode, t.sourceScroll = mode, -1
+	t.reading.outlineAt, t.reading.outlinePending = 0, false
 }
 
 func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, width float32) {
@@ -398,18 +406,23 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 		d.source.LineNumbers = editor.LineNumbersOff
 	}
 	live := t.mode == mixedMode
-	d.source.ActiveLineTextWidth = d.isMarkdown() && !live
+	d.source.GutterActiveLine = d.isMarkdown()
+	d.source.RoundedSelection = true
+	d.source.SmoothCaret = d.isMarkdown()
+	d.source.TextInset = 0
 	if live {
 		d.source.Theme = &style.liveSource
+		d.source.TextInset = max(previewInset(width), (width-previewMeasure)/2)
 		d.source.Font.Family = "system-ui"
-		d.source.Font.Size += 1.5 * zoomLevels[a.zoom+normalZoom]
-		d.source.LineHeight *= 31.0 / (14.5 * sourceLineHeight)
+		d.source.Font.Size *= proseSize / sourceFont.Size
+		d.source.LineHeight *= proseLineHeight / sourceLineHeight
 		d.source.LineNumbers = editor.LineNumbersOff
-		t.applyMixedSyntax(a.editorFont())
-	} else if t.syntax.doc != nil && t.syntax.first >= 0 {
+		t.applyMixedSyntax(a.editorFont(), style.readingTheme(a.zoom, width, false))
+	} else if t.syntax.active {
 		d.source.SetReplacements(nil)
 		d.source.SetLineStyles(nil)
-		t.syntax.first = -1
+		d.source.TextBackgrounds = nil
+		t.syntax.active = false
 	}
 	d.opts.Theme = style.readingTheme(a.zoom, previewWidth, split && d.source.FindOpen())
 	ui.Column(c.Key("document")).Fill().MinWidth(0).MinHeight(0).Children(func() {
@@ -435,6 +448,7 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			}
 			sheet.Children(func() {
 				paperHead(page, title, sourceWidth, func() {
+					a.paperStatistics(page, d, sourceWidth)
 					toolbarOption(page.Key("wrap"), "Wrap lines", "Wrap source lines", wrapIcon, true, !a.markdownNoWrap).Size(24, 24).
 						Role(ui.RoleToggleButton).OnClick(a.toggleMarkdownWrap)
 					findControl(page.Key("find"), "Find", searchIcon, false).
@@ -443,11 +457,11 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 				if d.source.ExternalFindBar && d.source.FindOpen() {
 					t.sourceFindBar(page, style, sourceWidth)
 				}
-				inset := min(22, sourceWidth*.065)
+				left, right, top := min(12, sourceWidth*.032), float32(4), float32(4)
 				if live {
-					inset = min(8, sourceWidth*.04)
+					left, right, top = 0, 0, previewTopInset
 				}
-				ui.Column(page.Key("source-body")).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Padding(1, inset, 4).Children(func() {
+				ui.Column(page.Key("source-body")).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Padding(top, right, 5, left).Children(func() {
 					edit := editor.View(page.Key("source"), &d.source).Fill().Label(label).Bind(&t.sourcePane)
 					if !d.source.FindOpen() {
 						edit.AutoFocus()
@@ -461,8 +475,9 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 					if t.restoreY != nil {
 						if edit.Bounds().H > 0 {
 							if t.restorePreviewSelection {
-								d.source.SetSelections(t.previewEntrySelection)
+								d.source.SetSelections(t.previewEntrySelection...)
 								t.restorePreviewSelection = false
+								t.previewEntrySelection = nil
 							}
 							d.source.SetScrollY(*t.restoreY)
 							t.restoreY = nil
@@ -470,7 +485,6 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 						c.Invalidate()
 					}
 				})
-				a.statisticsFooter(page, d, style, sourceWidth)
 			})
 		}
 		preview := func() {
@@ -515,6 +529,7 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 				}
 				pane := ui.Scroll(page.Key("preview")).FillWidth().Grow(1).MinHeight(0).TrackScroll(scroll)
 				t.reading.previewViewport = pane.Bounds()
+				t.reading.previewSection = -1
 				pane.Children(func() {
 					ui.Column(page).Padding(topInset, inset, 36).FillWidth().AlignItems(ui.Center).Children(func() {
 						ui.Column(page).FillWidth().MinWidth(0).MaxWidth(measure).Children(func() {
@@ -527,6 +542,9 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 						})
 					})
 				})
+				if t.isReading() && (a.outline || t.reading.alignY != nil) {
+					t.updatePreviewOutline(page)
+				}
 				if f := &t.reading.splitFind; f.active && f.count != len(f.visible) {
 					f.count = len(f.visible)
 					c.Invalidate()
