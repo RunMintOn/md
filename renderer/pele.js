@@ -1,5 +1,30 @@
 import { render } from "pele";
 
+// AppKit's SVG renderer ignores where a tspan sits, so a label Pele wrapped
+// onto two lines draws them on one baseline and spills out of its node.
+// Rewrite every positioned tspan as a text of its own, at the absolute
+// coordinates the two offsets add up to.
+const splitLabelLines = (svg) => {
+  const attributes = (raw) => Object.fromEntries(
+    [...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]),
+  );
+  const number = (value) => (value === undefined ? 0 : parseFloat(value) || 0);
+  const without = (raw) => raw.replace(/\s+(?:x|y)="[^"]*"/g, "");
+  return svg.replace(/<text\b([^>]*)>((?:\s*<tspan\b[^>]*>[\s\S]*?<\/tspan>)+\s*)<\/text>/g,
+    (all, raw, inner) => {
+      const base = attributes(raw);
+      const spans = [...inner.matchAll(/<tspan\b([^>]*)>([\s\S]*?)<\/tspan>/g)];
+      if (!spans.length || spans.some(([, attrs]) => !/\b[xy]="/.test(attrs))) return all;
+      const head = without(raw);
+      return spans.map(([, attrs, body]) => {
+        const own = attributes(attrs);
+        const x = number(base.x) + number(own.x);
+        const y = number(base.y) + number(own.y);
+        return `<text${head}${without(attrs)} x="${x}" y="${y}">${body}</text>`;
+      }).join("");
+    });
+};
+
 globalThis.renderDiagram = (source, dark, accent) => {
   const { svg } = render(source, { responsive: false, fontFamily: "Helvetica, PingFang SC, sans-serif" });
   // AppKit draws SVG, but does not resolve CSS custom properties.
@@ -17,5 +42,5 @@ globalThis.renderDiagram = (source, dark, accent) => {
     /var\((--[\w-]+)(?:,((?:[^()]|\([^()]*\))*))?\)/g,
     (_, key, fallback) => resolve(props.get(key) ?? fallback ?? "", depth + 1),
   );
-  return resolve(svg).replace(/--[\w-]+:[^;"<>]+;?/g, "");
+  return splitLabelLines(resolve(svg)).replace(/--[\w-]+:[^;"<>]+;?/g, "");
 };

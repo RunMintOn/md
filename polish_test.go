@@ -236,3 +236,34 @@ func TestEditorPreferencesApplyAndPersist(t *testing.T) {
 		t.Fatal("the reopened editor lost the preferences")
 	}
 }
+
+func TestStatusIsAnnounced(t *testing.T) {
+	a := &application{drawing: newDrawing()}
+	a.add([]byte("text"), "/tmp/notes.md")
+	view := ui.NewTester(a.view, 900, 560)
+	view.UseScreenReader()
+	view.Frame()
+	if got := view.Announcements(); len(got) != 0 {
+		t.Fatalf("a quiet window announced %q", got)
+	}
+	a.status = "the file changed on disk"
+	view.Frame()
+	if got := view.Announcements(); len(got) != 1 || got[0] != "the file changed on disk" {
+		t.Fatalf("status announced %q", got)
+	}
+}
+
+func TestStatisticsSettingHidesTheBadge(t *testing.T) {
+	a := &application{drawing: newDrawing()}
+	a.prefs.HideStats = true
+	a.add([]byte("# Title\n\nSome text.\n"), "/tmp/notes.md")
+	view := ui.NewTester(a.view, 930, 600)
+	if _, ok := view.Find("Document statistics"); ok {
+		t.Fatal("the badge is drawn although the setting hides it")
+	}
+	a.prefs.HideStats = false
+	view.Frame()
+	if _, ok := view.Find("Document statistics"); !ok {
+		t.Fatal("the badge stays hidden after the setting is back on")
+	}
+}

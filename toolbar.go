@@ -14,7 +14,7 @@ var (
 	previewIcon = lineIcon(`<rect x="2.6" y="3.4" width="10.8" height="9.2" rx="1.6"/><path d="M5 6.4h6M5 8.8h6M5 11.2h3.4"/>`)
 	splitIcon   = lineIcon(`<rect x="2.4" y="3.6" width="11.2" height="8.8" rx="1.6"/><path d="M8 3.6v8.8"/>`)
 	unifiedIcon = lineIcon(`<rect x="2.4" y="3.6" width="11.2" height="8.8" rx="1.6"/><path d="M2.4 8h11.2"/>`)
-	outlineIcon = lineIcon(`<rect x="2.4" y="3.4" width="11.2" height="9.2" rx="1.8"/><path d="M6.4 3.4v9.2"/><path d="M3.6 6.2h1.6M3.6 8.6h1.6"/>`)
+	outlineIcon = lineIcon(`<rect x="2.4" y="3.4" width="11.2" height="9.2" rx="1.8"/><path d="M6.6 3.4v9.2"/>`)
 	chevronIcon = lineIcon(`<path d="m5.4 6.6 2.6 2.6 2.6-2.6"/>`)
 	searchIcon  = lineIcon(`<circle cx="7.1" cy="7.1" r="4.1"/><path d="m10.2 10.2 2.9 2.9"/>`)
 	openIcon    = lineIcon(`<path d="M2.4 4.4h4.1l1.3 1.5h5.8v6.2H2.4z"/>`)
@@ -69,7 +69,12 @@ func toolbarRule(c *ui.Context) {
 func toolbarOption(c *ui.Context, label, tip string, icon *ui.SVG, compact, selected bool) ui.Element {
 	btn := quietButton(c, label, false).Height(26).Gap(4).Checked(selected).Tooltip(tip)
 	if selected {
-		btn.TextColor(c.Theme().Text)
+		// A toggle that is on has to look on: Checked alone is only what
+		// assistive technology hears, and the hover wash then reads as state.
+		btn.TextColor(c.Theme().Text).Background(c.Theme().Text.Alpha(.07))
+		if btn.Hovered() {
+			btn.Background(c.Theme().Text.Alpha(.10))
+		}
 	}
 	if compact {
 		btn.Width(28)
@@ -96,12 +101,15 @@ func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 		AlignItems(ui.Center).Gap(4).Padding(0, paperMargin, 0, bar.Left+2).DragWindow().Children(func() {
 		ui.Box(c).Grow(1).MinWidth(0)
 		if markdown {
-			tip := "Show outline"
+			tip := "Show outline (⌘⇧O)"
 			if a.outline {
-				tip = "Hide outline"
+				tip = "Hide outline (⌘⇧O)"
 			}
-			iconButton(c.Key("outline"), "Outline", tip, outlineIcon, false).
+			outline := iconButton(c.Key("outline"), "Outline", tip, outlineIcon, false).
 				Role(ui.RoleToggleButton).Expanded(a.outline).Checked(a.outline).OnClick(a.toggleOutline)
+			if a.outline {
+				outline.Background(c.Theme().Text.Alpha(.07)).TextColor(c.Theme().Text)
+			}
 			toolbarRule(c)
 			ui.Row(c.Key("modes")).Role(ui.RoleRadioGroup).Label("Markdown view").
 				AlignItems(ui.Center).Shrink(0).Gap(2).Children(func() {
@@ -114,10 +122,15 @@ func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 		if t.doc == nil {
 			a.diffToolbar(c, t.diff, compact)
 		} else if t.mode != previewMode {
-			toolbarOption(c.Key("wrap"), "Wrap lines", "Wrap source lines", wrapIcon, true, !a.markdownNoWrap).
+			toolbarOption(c.Key("wrap"), "Wrap lines", "Wrap source lines (⌥⌘W)", wrapIcon, true, !a.markdownNoWrap).
 				Role(ui.RoleToggleButton).OnClick(a.toggleMarkdownWrap)
 		}
-		iconButton(c.Key("find"), "Find", "Find (⌘F)", searchIcon, false).OnClick(func() { a.command(editor.Find) })
+		finding := t.doc != nil && (t.doc.source.FindOpen() || t.isReading() && t.reading.find.open)
+		find := iconButton(c.Key("find"), "Find", "Find (⌘F)", searchIcon, false).
+			OnClick(func() { a.command(editor.Find) })
+		if finding {
+			find.Background(c.Theme().Text.Alpha(.07)).TextColor(c.Theme().Text)
+		}
 		toolbarRule(c)
 		if t.doc != nil {
 			iconButton(c.Key("save"), "Save", "Save (⌘S)", saveIcon, a.busy).OnClick(func() { a.requestSave(t, false) })
@@ -134,7 +147,7 @@ func (a *application) tabRow(c *ui.Context, style *editorStyle, width float32) {
 		a.tabStrip(c, style, width-2*paperMargin-64, compact)
 		ui.Box(c).Grow(1).MinWidth(0)
 		iconButton(c.Key("new"), "New Markdown", "New Markdown (⌘T)", plusIcon, false).OnClick(func() { a.add(nil, "") })
-		iconButton(c.Key("diff"), "New Diff", "New Diff (⌘⇧T)", diffIcon, false).OnClick(a.newDiff)
+		iconButton(c.Key("diff"), "New Diff", "New Text Diff (⌘⇧D)", diffIcon, false).OnClick(a.newDiff)
 	})
 }
 
@@ -193,10 +206,9 @@ func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, 
 	need := make([]float32, len(a.tabs))
 	for i, t := range a.tabs {
 		text, _ := c.MeasureText(0, ui.Span{Text: t.name(), Size: 12, Weight: 600})
-		need[i] = text + 48
-		if t.dirty() {
-			need[i] += 8
-		}
+		// icon, gap, padding, the close slot and the border of the tab in
+		// front add up to 53 points around the name.
+		need[i] = text + 56
 		widths[i] = need[i]
 	}
 	measure := func(maxWidth float32) float32 {
@@ -269,33 +281,60 @@ func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width
 	px, _, hovered := region.PointerPosition()
 	switch {
 	case active:
-		region.Background(theme.Text.Alpha(.075))
+		// The tab of the document in front is a sheet of paper of its own.
+		region.Background(style.paper).Border(1, style.paperEdge)
 	case hovered:
 		region.Background(theme.Text.Alpha(.05))
-	default:
-		region.Background(theme.Text.Alpha(.028))
 	}
 	after := px >= width/2
 	dragging, over := ui.DragOver[*tab](region)
 	dropped, take := ui.Drop[*tab](region)
+
+	if a.renaming == t {
+		region.Children(func() {
+			rename := ui.TextInput(c, &a.renameText).FillWidth().Height(24).FontSize(12)
+			rename.AutoFocus()
+			if rename.Focused() {
+				a.renameFocused = true
+			} else if a.renameFocused {
+				a.commitRename()
+			}
+			rename.OnTextKey(func(k ui.TextKey) bool {
+				switch k.Key {
+				case ui.KeyEnter:
+					a.commitRename()
+					return true
+				case ui.KeyEscape:
+					a.cancelRename()
+					return true
+				}
+				return false
+			})
+		})
+		return region, nil, false
+	}
+
 	region.Children(func() {
 		label := t.name()
 		if dirty {
 			label += ", unsaved changes"
 		}
-		selectTab := quietButton(c.Key("select"), label, false).Role(ui.RoleTab).Checked(active).
+		show := active || hovered
+		ink, weight := theme.TextMuted, 450
+		iconInk := theme.TextMuted.Alpha(.8)
+		if show {
+			ink, iconInk = theme.Text, theme.Text.Alpha(.8)
+		}
+		if active {
+			weight = 600
+		}
+		// The region paints the hover wash, so the label button stays flat:
+		// two washes inside a 26 point strip read as a broken state.
+		selectTab := ui.ButtonBase(c).Role(ui.RoleTab).Label(label).
 			Height(26).MinWidth(0).Grow(1).Gap(6).Padding(0, 0, 0, 2).Drag(t)
 		if truncated {
 			// Only a cut-off name needs the tip: the tab sits under it.
 			selectTab.Tooltip(t.name())
-		}
-		if selectTab.Dragging() {
-			selectTab.Background(theme.Text.Alpha(.075))
-		}
-		ink, weight := theme.TextMuted, 450
-		iconInk := theme.TextMuted.Alpha(.8)
-		if active {
-			ink, weight, iconInk = theme.Text, 600, theme.Text.Alpha(.8)
 		}
 		selectTab.Children(func() {
 			ui.Icon(c, docIcon).Size(12, 12).TextColor(iconInk)
@@ -306,17 +345,32 @@ func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width
 				a.selectTab(t)
 			}
 		})
-		if dirty {
-			draftDot(c, theme.Warning)
-			ui.Box(c).Width(3).Shrink(0)
+		if selectTab.DoubleClicked() && a.renaming == nil {
+			a.requestRename(t)
 		}
 		label = "Close " + t.name()
-		close := ui.ButtonBase(c).Role(ui.RoleButton).Label(label).Disabled(a.busy).Size(21, 24).Shrink(0)
-		closeInk := theme.TextMuted.Alpha(.55)
-		if hovered || close.Hovered() || selectTab.FocusVisible() || close.Focused() {
+		close := ui.ButtonBase(c).Role(ui.RoleButton).Label(label).Disabled(a.busy).
+			Size(24, 24).Shrink(0).Radius(controlRadius)
+		// A clean tab keeps its close button out of the way until the pointer
+		// or the keyboard arrives. A dirty one shows the dot in that slot
+		// until then, so the unsaved state never disappears.
+		revealed := hovered || close.Focused() || selectTab.FocusVisible()
+		if !dirty {
+			revealed = revealed || active
+		}
+		close.Disabled(a.busy || !revealed)
+		closeInk := theme.TextMuted
+		if close.Hovered() {
 			closeInk = theme.Text
+			close.Background(theme.Text.Alpha(.04))
 		}
 		close.Children(func() {
+			if !revealed {
+				if dirty {
+					draftDot(c, theme.Warning)
+				}
+				return
+			}
 			ui.Icon(c, closeIcon).Size(10, 10).TextColor(closeInk)
 		})
 		close.OnClick(func() { a.requestClose(t, false) })

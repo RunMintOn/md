@@ -338,3 +338,158 @@ func TestDocumentCanScrollPastEndWhileEditing(t *testing.T) {
 		})
 	}
 }
+
+func TestSaveSuggestionStartsInDocuments(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	if got := saveSuggestion(newDocument("", nil)); got != filepath.Join(home, "Documents", "Untitled.md") {
+		t.Fatalf("new document suggests %q", got)
+	}
+	if got := saveSuggestion(newDocument("/tmp/notes.md", nil)); got != "/tmp/notes.md" {
+		t.Fatalf("named document suggests %q", got)
+	}
+}
+
+func TestRenameMovesFileAndAssets(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "草稿.md")
+	if err := os.MkdirAll(filepath.Join(dir, "草稿.assets"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "草稿.assets", "a.png"), []byte("png"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	const src = "# 标题\n\n![Image](草稿.assets/a.png)\n"
+	if err := os.WriteFile(old, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	d := newDocument(old, []byte(src))
+	target := filepath.Join(dir, "定稿.md")
+	if err := d.rename(target); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatal("the old file is still on disk")
+	}
+	if disk, err := os.ReadFile(target); err != nil || string(disk) != "# 标题\n\n![Image](定稿.assets/a.png)\n" {
+		t.Fatalf("renamed file holds %q, %v", disk, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "定稿.assets", "a.png")); err != nil {
+		t.Fatalf("the asset folder did not move: %v", err)
+	}
+	if d.path != target || d.source.Buffer.Modified() || d.source.Buffer.String() != "# 标题\n\n![Image](定稿.assets/a.png)\n" {
+		t.Fatalf("document after rename: path %q, modified %v, text %q", d.path, d.source.Buffer.Modified(), d.source.Buffer.String())
+	}
+}
+
+func TestRenameRefusesToClobber(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "a.md")
+	other := filepath.Join(dir, "b.md")
+	os.WriteFile(old, []byte("a"), 0644)
+	os.WriteFile(other, []byte("b"), 0644)
+	d := newDocument(old, []byte("a"))
+	if err := d.rename(other); err == nil {
+		t.Fatal("renaming onto an existing file succeeded")
+	}
+	if disk, _ := os.ReadFile(other); string(disk) != "b" {
+		t.Fatalf("the other file was overwritten with %q", disk)
+	}
+	if disk, _ := os.ReadFile(old); string(disk) != "a" {
+		t.Fatalf("the original file changed to %q", disk)
+	}
+}
+
+func TestCommitRenameValidatesTheName(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.md")
+	os.WriteFile(path, []byte("text"), 0644)
+	a := &application{drawing: newDrawing()}
+	a.add([]byte("text"), path)
+	a.requestRename(a.active)
+	a.renameText = "draft/notes.md"
+	a.commitRename()
+	if a.active.doc.path != path {
+		t.Fatalf("an invalid name moved the file to %q", a.active.doc.path)
+	}
+	if a.status == "" {
+		t.Fatal("an invalid name did not explain itself")
+	}
+	a.requestRename(a.active)
+	a.renameText = "draft"
+	a.commitRename()
+	if got := filepath.Base(a.active.doc.path); got != "draft.md" {
+		t.Fatalf("a name without an extension became %q", got)
+	}
+}
+
+func TestDoubleClickTabRenamesAndEnterCommits(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(path, []byte("text"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	a := &application{drawing: newDrawing()}
+	a.add([]byte("text"), path)
+	view := ui.NewTester(a.view, 900, 560)
+	box, ok := view.Find("notes.md")
+	if !ok {
+		t.Fatal("the tab is missing")
+	}
+	view.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	view.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	view.Frame()
+	if a.renaming != a.active {
+		t.Fatal("double clicking the tab did not start a rename")
+	}
+	a.renameText = "draft.md"
+	view.Key(0, ui.KeyEnter)
+	view.Frame()
+	if a.renaming != nil {
+		t.Fatal("Enter left the rename open")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "draft.md")); err != nil {
+		t.Fatalf("Enter did not rename the file: %v", err)
+	}
+}
+
+func TestEscapeCancelsRename(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.md")
+	os.WriteFile(path, []byte("text"), 0644)
+	a := &application{drawing: newDrawing()}
+	a.add([]byte("text"), path)
+	view := ui.NewTester(a.view, 900, 560)
+	a.requestRename(a.active)
+	view.Frame()
+	a.renameText = "draft.md"
+	view.Key(0, ui.KeyEscape)
+	view.Frame()
+	if a.renaming != nil || a.active.doc.path != path {
+		t.Fatalf("Escape kept the rename: %v, %q", a.renaming, a.active.doc.path)
+	}
+}
+
+func TestClickingAwayCommitsRename(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.md")
+	os.WriteFile(path, []byte("text"), 0644)
+	a := &application{drawing: newDrawing()}
+	a.add([]byte("text"), path)
+	view := ui.NewTester(a.view, 900, 560)
+	a.requestRename(a.active)
+	view.Frame()
+	view.Frame()
+	a.renameText = "draft.md"
+	view.ClickAt(450, 300)
+	view.Frame()
+	view.Frame()
+	if a.renaming != nil {
+		t.Fatal("clicking the editor left the rename open")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "draft.md")); err != nil {
+		t.Fatalf("clicking away did not rename the file: %v", err)
+	}
+}

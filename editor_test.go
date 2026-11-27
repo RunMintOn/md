@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -77,7 +78,7 @@ func TestSaveImageAndProtectDraft(t *testing.T) {
 	if err := d.save(path, false); err != nil {
 		t.Fatal(err)
 	}
-	want := "# Draft\n\n![Square](My%20Notes.assets/paste.png)\n"
+	want := "# Draft\n\n![Square](<My Notes.assets/paste.png>)\n"
 	if disk, _ := os.ReadFile(path); string(disk) != want || d.source.Buffer.Modified() {
 		t.Fatalf("saved document: %q, modified=%v", disk, d.source.Buffer.Modified())
 	}
@@ -248,7 +249,7 @@ func TestMixedShowsImageBelowEditableSource(t *testing.T) {
 func TestSaveAsRebasesImagesOutsideCode(t *testing.T) {
 	src := "![Photo](photo.png \"caption\")\n\n![Reference][img]\n\n[img]: <two words.jpg>\n\n" +
 		"`![example](local.png)`\n\n```md\n![example](local.png)\n```\n"
-	want := "![Photo](../docs/photo.png \"caption\")\n\n![Reference][img]\n\n[img]: <../docs/two%20words.jpg>\n\n" +
+	want := "![Photo](../docs/photo.png \"caption\")\n\n![Reference][img]\n\n[img]: <../docs/two words.jpg>\n\n" +
 		"`![example](local.png)`\n\n```md\n![example](local.png)\n```\n"
 	if got := rebaseImages(src, "/workspace/docs/old.md", "/workspace/notes/new.md"); got != want {
 		t.Fatalf("save as produced %q", got)
@@ -443,5 +444,116 @@ func saveTestImage(t *testing.T, path string, img image.Image) {
 	defer f.Close()
 	if err := png.Encode(f, img); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSaveImageKeepsReadablePath(t *testing.T) {
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, want, link string
+	}{
+		{"草稿.md", "![Image](草稿.assets/a.png)", "草稿.assets/a.png"},
+		{"My Notes.md", "![Image](<My Notes.assets/a.png>)", "My Notes.assets/a.png"},
+	} {
+		dir := t.TempDir()
+		d := newDocument("", nil)
+		d.pending["a.png"] = data.Bytes()
+		d.source.Buffer.Set("![Image](attachment:a.png)")
+		if err := d.save(filepath.Join(dir, tc.name), false); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.source.Buffer.String(); got != tc.want {
+			t.Fatalf("%s saved as %q, want %q", tc.name, got, tc.want)
+		}
+		if _, err := d.loadImage(tc.link); err != nil {
+			t.Fatalf("%s link %q does not resolve after saving: %v", tc.name, tc.link, err)
+		}
+		legacy := strings.ReplaceAll(tc.link, " ", "%20")
+		if _, err := d.loadImage(legacy); err != nil {
+			t.Fatalf("%s does not resolve the old percent-encoded link %q: %v", tc.name, legacy, err)
+		}
+	}
+}
+
+func TestMarkdownPathKeepsUTF8(t *testing.T) {
+	for in, want := range map[string]string{
+		"notes/a.png":           "notes/a.png",
+		"草稿.assets/a.png":       "草稿.assets/a.png",
+		"My Notes.assets/a.png": "<My Notes.assets/a.png>",
+		"a(1).png":              "<a(1).png>",
+		"a#b.png":               "a%23b.png",
+	} {
+		if got := markdownPath(in); got != want {
+			t.Errorf("markdownPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestMermaidWrappedLabelsStayInTheirNodes(t *testing.T) {
+	r := newDrawing()
+	source := "flowchart LR\nA[这是一个非常长的中文标签用来测试宽度是否会溢出] --> B[另一个同样很长的标签内容]"
+	svg, err := r.diagramJS.render("renderDiagram", source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(svg, "<tspan") {
+		t.Fatalf("label lines are still tspans: %s", svg)
+	}
+	var ys []string
+	for _, m := range regexp.MustCompile(`<text[^>]*\by="([^"]+)"`).FindAllStringSubmatch(svg, -1) {
+		ys = append(ys, m[1])
+	}
+	if len(ys) < 2 {
+		t.Fatalf("wrapped label kept %d text lines, want two: %s", len(ys), svg)
+	}
+	data, width, err := nativePNG([]byte(svg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := img.Bounds().Size()
+	minX, maxX := size.X, 0
+	for y := range size.Y {
+		for x := range size.X {
+			cr, cg, cb, ca := img.At(x, y).RGBA()
+			if ca > 0x8000 && (cr+cg+cb)/3 < 0x6000 {
+				minX, maxX = min(minX, x), max(maxX, x)
+			}
+		}
+	}
+	if minX < 4 || maxX > size.X-4 {
+		t.Fatalf("diagram ink spans x=%d..%d of %d, so a label is clipped", minX, maxX, size.X)
+	}
+	if out := os.Getenv("MD_EDITOR_SCREENSHOTS"); out != "" {
+		saveTestImage(t, filepath.Join(out, "diagram-wrapped.png"), img)
+	}
+	_ = width
+}
+
+func TestMixedRendersMermaidBelowItsFence(t *testing.T) {
+	const src = "# Notes\n\n```mermaid\nflowchart LR\nA[开始] --> B[结束]\n```\n\nAfter\n"
+	a := &application{drawing: newDrawing()}
+	a.add([]byte(src), "/tmp/notes.md")
+	tab := a.active
+	tab.setMode(mixedMode)
+	view := ui.NewTester(a.view, 720, 600)
+	view.Frame()
+	e := &tab.doc.source
+	if len(e.LineImages) != 1 {
+		t.Fatalf("Mixed shows %d line images, want the one diagram", len(e.LineImages))
+	}
+	diagram := e.LineImages[0]
+	if diagram.Line != 5 || diagram.Source == nil {
+		t.Fatalf("diagram at line %d, source %v, want line 5 below the closing fence", diagram.Line, diagram.Source)
+	}
+	if out := os.Getenv("MD_EDITOR_SCREENSHOTS"); out != "" {
+		view.Frame()
+		saveTestImage(t, filepath.Join(out, "mixed-mermaid.png"), view.Image())
 	}
 }

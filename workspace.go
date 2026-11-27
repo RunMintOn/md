@@ -71,8 +71,6 @@ func (a *application) toggleMarkdownWrap() {
 
 func (a *application) workspaceShortcuts(c *ui.Context) {
 	switch {
-	case c.Shortcut(ui.Cmd|ui.Alt, ui.Key1):
-		a.toggleOutline()
 	case c.Shortcut(ui.Ctrl, ui.KeyTab):
 		a.cycleTab(1)
 	case c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab):
@@ -96,6 +94,38 @@ func (a *application) workspaceShortcuts(c *ui.Context) {
 			a.command(editor.FindPrevious)
 		}
 	}
+}
+
+// rememberClosed keeps a tab for reopening, dropping the oldest past 20 so
+// a long session does not hold every draft forever.
+func (a *application) rememberClosed(t *tab) {
+	if t == nil {
+		return
+	}
+	if len(a.closed) == 20 {
+		a.closed = a.closed[1:]
+	}
+	a.closed = append(a.closed, t)
+}
+
+// reopenClosed restores the tab closed last, with its draft, view, scroll
+// and selection. Discarded drafts never entered the stack.
+func (a *application) reopenClosed() {
+	for len(a.closed) > 0 {
+		t := a.closed[len(a.closed)-1]
+		a.closed = a.closed[:len(a.closed)-1]
+		if t.doc != nil && t.doc.path != "" {
+			if i := a.indexPath(t.doc.path); i >= 0 {
+				a.selectTab(a.tabs[i])
+				return
+			}
+		}
+		a.tabs = append(a.tabs, t)
+		a.selectTab(t)
+		return
+	}
+	a.status = "No closed tab to reopen."
+	a.update()
 }
 
 func (a *application) noteRecent(path string) {

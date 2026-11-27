@@ -1,6 +1,9 @@
 package main
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -9,6 +12,11 @@ import (
 type mixedImage struct {
 	line int
 	dest string
+}
+
+type mixedDiagram struct {
+	line   int
+	source string
 }
 
 type mixedPresentation struct {
@@ -20,13 +28,35 @@ type mixedPresentation struct {
 	codeColor  ui.Color
 	code       []editor.TextBackground
 	images     []mixedImage
+	diagrams   []mixedDiagram
 	shown      []editor.LineImage
 }
 
 var mixedHeadingSizeDiffs = [...]float32{5, 3, 1, 0, 0, 0}
 
-func (t *tab) applyMixed(c *ui.Context, codeColor ui.Color, first, last int) {
+// mixedDiagrams finds closed mermaid fences, which Mixed draws under the
+// line that closes them, the way an image sits under its source line.
+func mixedDiagrams(text editor.Snapshot, doc *parser.Document) []mixedDiagram {
+	var diagrams []mixedDiagram
+	for i := 1; i < doc.Len(); i++ {
+		b := doc.Block(i)
+		if b.Kind != parser.CodeBlock || !b.Fenced || b.Open || b.Language() != "mermaid" {
+			continue
+		}
+		source := text.Slice(b.Start, b.End)
+		if lines := strings.Split(source, "\n"); len(lines) >= 2 {
+			source = strings.Join(lines[1:len(lines)-1], "\n")
+		}
+		diagrams = append(diagrams, mixedDiagram{
+			line: text.LineOf(max(b.Start, b.End-1)), source: source,
+		})
+	}
+	return diagrams
+}
+
+func (t *tab) applyMixed(a *application, c *ui.Context, style *editorStyle, first, last int) {
 	m, e := &t.mixed, &t.doc.source
+	codeColor := style.reading[0][normalZoom].CodeBackground
 	text := e.Buffer.Snapshot()
 	changed := m.doc == nil || m.version != text.Version()
 	if changed {
@@ -36,7 +66,8 @@ func (t *tab) applyMixed(c *ui.Context, codeColor ui.Color, first, last int) {
 		m.version = text.Version()
 		m.doc.Set(t.doc.markdown())
 		clear(m.images)
-		m.images = m.images[:0]
+		clear(m.diagrams)
+		m.images, m.diagrams = m.images[:0], m.diagrams[:0]
 	}
 	if changed || !m.active || m.font != e.Font || m.lineHeight != e.LineHeight || m.codeColor != codeColor {
 		m.active, m.font, m.lineHeight, m.codeColor = true, e.Font, e.LineHeight, codeColor
@@ -64,11 +95,18 @@ func (t *tab) applyMixed(c *ui.Context, codeColor ui.Color, first, last int) {
 				}
 			}
 		}
+		if changed {
+			m.diagrams = append(m.diagrams, mixedDiagrams(text, m.doc)...)
+		}
 		e.SetLineStyles(styles)
 		e.TextBackgrounds = m.code
 	}
 	// Keep the space occupied by images already loaded, even after they
 	// scroll out. Only start new loads close to the viewport.
+	previous := make(map[int]ui.ImageSource, len(m.shown))
+	for _, shown := range m.shown {
+		previous[shown.Line] = shown.Source
+	}
 	shown := m.shown[:0]
 	for _, img := range m.images {
 		var src ui.ImageSource
@@ -81,6 +119,20 @@ func (t *tab) applyMixed(c *ui.Context, codeColor ui.Color, first, last int) {
 			shown = append(shown, editor.LineImage{Line: img.line, Source: src, MaxHeight: 360})
 		}
 	}
+	for _, diagram := range m.diagrams {
+		var src ui.ImageSource
+		if diagram.line >= first-16 && diagram.line <= last+16 {
+			if res := a.drawing.diagram(diagram.source, style.pageUI.Dark, style.pageUI.Accent); res.err == nil && res.image != nil {
+				src = res.image
+			}
+		} else {
+			src = previous[diagram.line]
+		}
+		if src != nil {
+			shown = append(shown, editor.LineImage{Line: diagram.line, Source: src, MaxHeight: 360})
+		}
+	}
+	slices.SortFunc(shown, func(x, y editor.LineImage) int { return x.Line - y.Line })
 	if len(shown) < len(m.shown) {
 		clear(m.shown[len(shown):])
 	}

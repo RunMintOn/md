@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/egoist/mygo"
@@ -50,10 +52,7 @@ func (a *application) save(win *mygo.Window, t *tab, as bool) bool {
 	d := t.doc
 	path := d.path
 	if as || path == "" {
-		suggested := path
-		if suggested == "" {
-			suggested = "Untitled.md"
-		}
+		suggested := saveSuggestion(d)
 		var filters []mygo.FileFilter
 		if d.isMarkdown() {
 			filters = markdownFilter
@@ -103,6 +102,20 @@ func (a *application) save(win *mygo.Window, t *tab, as bool) bool {
 	return err == nil
 }
 
+// saveSuggestion is where the panel starts: a document that has a file
+// starts at it, and a new one starts in Documents rather than wherever the
+// panel was left last.
+func saveSuggestion(d *document) string {
+	if d.path != "" {
+		return d.path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "Untitled.md"
+	}
+	return filepath.Join(home, "Documents", "Untitled.md")
+}
+
 func (a *application) revert(t *tab) {
 	if t == nil || t.doc == nil || t.doc.path == "" {
 		return
@@ -134,6 +147,7 @@ func (a *application) requestClose(t *tab, quit bool) {
 		list = slices.Clone(a.tabs)
 	}
 	a.dialog(func(win *mygo.Window) {
+		discarded := map[*tab]bool{}
 		for _, t := range list {
 			dirty := false
 			mygo.RunOnMain(func() {
@@ -152,6 +166,7 @@ func (a *application) requestClose(t *tab, quit bool) {
 					mygo.RunOnMain(func() { a.error(err) })
 					return
 				}
+				discarded[t] = true
 				continue
 			}
 			result, err := mygo.Dialog.Message(mygo.MessageOptions{
@@ -162,6 +177,9 @@ func (a *application) requestClose(t *tab, quit bool) {
 			if err != nil || result.Button == 2 {
 				mygo.RunOnMain(func() { a.error(err) })
 				return
+			}
+			if result.Button == 1 {
+				discarded[t] = true
 			}
 			if result.Button == 0 && !a.save(win, t, false) {
 				return
@@ -177,6 +195,9 @@ func (a *application) requestClose(t *tab, quit bool) {
 					win.Close()
 				}
 				return
+			}
+			if !discarded[t] {
+				a.rememberClosed(t)
 			}
 			i := slices.Index(a.tabs, t)
 			a.tabs = slices.Delete(a.tabs, i, i+1)

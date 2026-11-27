@@ -14,6 +14,7 @@
 - 第一行：交通灯让位区、拖拽区、大纲开关、竖线、`Source / Mixed / Preview / Split`、折行、查找、竖线、保存、打开。第二行：标签、拖拽区、加号与 Diff。
 - 文档纸不再有纸头。曾经的 `SOURCE / MIXED` 字标、统计、换行、查找都上移到第一行，Diff 纸头保留。
 - 两行的按钮统一 28 点见方、间距 4、右内缩 8，图标统一 16 网格、笔画 1.5（`lineIcon` 的 `viewBox` 是 16）。折行按钮在整页预览里不显示，预览没有可折的源码行。
+- 开关类按钮（折行、Diff 折叠、大纲、查找）打开时给 7% 墨底与正文色，悬停加深到 10%。`RoleToggleButton` 的 `Checked` 只进无障碍状态，画面上必须另有底纹，否则悬停的那层 6% 底看起来就像选中。视图切换保持下划线，与开关的底纹区分。
 - 视图用 `RoleRadioGroup` 与选中下划线。窄窗 `<760` 只显示图标，并先隐藏统计角标。换行和 Diff 折叠用 `RoleToggleButton`。
 - 打开文件用文件夹（`openIcon`），新建用 `+`，Diff 用带加号的方框，标签用文档页图标（`docIcon`）。
 - 自建控件用 `quietButton`（`ButtonBase`、7 点圆角和弱文字色）。悬停与按下底色用 `Text.Alpha(.06)` 与 `.11`。**坑：不要用 `SurfaceHover` 画桌面上的悬停底色。** `Surface` 是纸张色，铺在深色桌面上会变成一块近黑的小方块。
@@ -22,8 +23,10 @@
 
 ## 标签栏（`toolbar.go::tabStrip`）
 
-- 标签常驻在第二行，当前标签白 7.5% 底，未选中 2.8%，悬停 5%，底纹用 `Theme.Text.Alpha` 以便浅色桌面自动转成墨色。
-- 每个标签 26 点高，依次是 12 点文档图标、标题、未保存 5 点圆点、10 点关闭叉。关闭叉常驻但压暗到弱文字 55%，悬停标签或键盘聚焦时提到正文色。关闭叉不画悬停底色，只提亮叉本身，否则 26 点高的标签里会多出一块深色小方块。
+- 标签常驻在第二行。当前标签是纸色底（`style.paper`）加 1 点 `paperEdge` 描边，像一张小纸；未选中透明，悬停 5% 墨底。三种状态只差 2.5% 底纹的旧写法在浅色桌面上分不出选中与悬停。
+- 每个标签 26 点高，依次是 12 点文档图标、标题、24 点关闭槽。宽度是名字加 56 点（图标、间距、内缩、关闭槽与当前标签的描边合计 53 点，留 3 点余量）。
+- 关闭叉 24×24，静止用弱文字本色，悬停提亮到正文色并加 4% 圆底；未选中且干净的标签只在悬停或键盘聚焦时露出叉。脏标签在该槽位显示 5 点圆点，悬停时同一个槽位换成叉，标签宽度不跳。
+- 关闭叉静止在旧版本是弱文字 55%，实测 1.88:1，低于 1.4.11 的 3:1；尺寸 21×24 也小于 24 点。这两条不要再退回去。
 - 标签不挂悬停提示，标题就在下面，重复一次反而挡住上行。只有名字被截断的标签才给 `Tooltip`，用 `widths[i] < need[i]` 判断（`need` 计入圆点占位）。
 - 标签滚动区测量文档名，宽度随标签长度与窗口剩余空间变化。溢出时 `Open tabs` 显示被遮挡的标签数量。
 - 切换标签时 `revealTab` 记录目标，下一帧 `ScrollIntoView()` 把它带入视野（只做一帧，避免每帧抢滚动）。
@@ -40,7 +43,7 @@
 - `reveal()` 设 `target` 并置 `pending`，渲染时由 `Options.ObserveBlock` 回调比对块起点，命中就 `el.ScrollIntoView()`。
 - 整页预览查找用 `Options.DecorateSpans` 处理渲染文本偏移，分栏用同一渲染器的源码偏移回调。两者都保留行内对象，主题提供普通和当前命中的颜色。见 `docs/mygo.md`。
 - 大纲当前项用 `Current(ui.CurrentLocation)` 表达语义，不再包 `RoleListItem`（会变成 `AXRow`）；`Selected(true)` 会强制涂 accent 底色，弱高亮用 `Checked` + 自设背景。
-- 大纲展开时列宽 `outlineWidth`（168 点，窄窗收到 120），与纸顶齐，纸上不含底卡与表头。收起时整列消失，释放全部宽度；开关只在第一行与 `⌘⌥1`。列内当前项是白 7% 圆角块加 600 字重，长标题加省略号。标题行靠缩进显示层级。滚动正文时，高亮跟随视口顶部的章节。点标题立即高亮目标，保留编辑焦点。分栏同时定位两侧，以源码位置决定高亮。
+- 大纲展开时列宽 `outlineWidth`（168 点，窄窗收到 120），与纸顶齐，纸上不含底卡与表头。收起时整列消失，释放全部宽度；开关只在第一行与 `⇧⌘O`。列内当前项是白 7% 圆角块加 600 字重，长标题加省略号。标题行靠缩进显示层级。滚动正文时，高亮跟随视口顶部的章节。点标题立即高亮目标，保留编辑焦点。分栏同时定位两侧，以源码位置决定高亮。
 - **坑：源码编辑器不能再无条件 `AutoFocus()`。** 查找条打开时每帧抢焦点，输入框拿不到键盘。`main.go` 只在 `!d.source.FindOpen()` 时给它 AutoFocus。
 - 源码查找条由 `editor.State.BuildFindBar` 在纸内构建，`ExternalFindBar` 关掉编辑器自带的浮层。同一帧内先 BuildFindBar 再读 `CurrentFindMatch` / `VisitFindMatches`，它们读的是本帧刚算出的匹配。
 
@@ -50,6 +53,7 @@
 - 标记始终可见、不在光标附近展开或收起。原因：旧实现按选区折叠，拖选进入折叠范围时行数变化，拖动中的落点跟着偏移；链接地址一类长标记展开后重新换行，光标位移不稳定。
 - 标题按 `mixedHeadingSizeDiffs = {5, 3, 1, 0, 0, 0}` 叠加在 `sourceFont.Size` 上（照 MarkEdit 的 `editor.headerFontSizeDiffs` 默认值），字重 650，行高 `min(1.32, LineHeight)`。叠加基准用 `sourceFont.Size` 而非当前字号，所以缩放和编辑器字号设置会一起生效。
 - 语法着色在 `appearance.go` 的 `liveSource`：标题文字 `#245D78`（暗纸 `#9CDAFA`），标点 `#925337`（暗纸 `#D7977F`）。`**` 与 `*` 的定界符由 lexer 切分成 `TokenPunctuation`，粗体文字走 `TokenStrong` 的 Bold。
+- Mermaid 围栏在闭合后也会在围栏最后一行下方生成一张光栅图，与图片共用 `LineImages` 与缓存（`mixedDiagrams`）。未闭合的围栏不渲染，避免边输入边出图。
 - 图片挂在对应源码行下方，保持宽高比，最大为可用正文宽度和 360 点高，上下各 6 点间距。只在可见行 `±16` 行内发起加载，窗口外的图继续从缓存取。已加载的图片离开视口后仍占原高度，避免滚动时页面跳动并重生跳动。
 - Mixed 的行号最小宽度设为 1 位（`MinLineNumberDigits`），否则 19 行的文档也会留三位行号槽。Source 与其它视图仍为 3 位。
 - Mixed 的表格与代码块按源码展示。Preview 提供完整排版。
@@ -73,7 +77,7 @@
 
 ## 设置窗口（`settings.go` / `settings_darwin.*`）
 
-- 独立窗口默认 660×520，左侧起排四个页签（General / Editor / Appearance / Default Apps），选中页签带下划线。
+- 独立窗口默认 660×520，左侧起排五个页签（General / Editor / Appearance / Default Apps / Shortcuts），选中页签带下划线。Shortcuts 页按 File / Format / View / Tabs / Editing 分组，键帽是 `monospace` 小片。
 - 值写 `PathUserData/settings.json`，改动后调 `preferencesChanged()`：落盘 + 刷新主窗口与设置窗口。启动先 `loadPreferences()` 再决定是否 `restoreSession()`。
 - General 管理会话恢复。Editor 管理字体、行高、换行、行号、高亮和文本统计。
 - Appearance 管理系统、浅色、深色外观，暗色桌面可选暗纸或亮纸。自定义色块旁显示十六进制色值，六个预设单独一行。`ui.ColorWell` 打开不透明主题色取色器。
@@ -96,7 +100,10 @@
 
 - `tab.setMode` 是唯一的视图切换入口。预览往返的定位细节见上文「预览排版与来回定位」。
 - `⌘⇧V` = `togglePreview()`，在预览与上一个编辑视图之间往返；`⌘1`–`⌘4` 直达。二者都在 `workspace.go::workspaceShortcuts` 与菜单里。
-- `⌃Tab` / `⌃⇧Tab` 切换标签；`⌘=`/`⌘-`/`⌘0` 缩放（`zoomLevels` 九档，`normalZoom = 3`），`⌘G` / `⌘⇧G` 在阅读模式步进查找。
+- `⌃Tab` / `⌃⇧Tab` 与 `⇧⌘[` / `⇧⌘]` 切换标签，`⌃⌘←` / `⌃⌘→` 移动标签，`⇧⌘T` 恢复关闭的标签（`application.closed`，上限 20，丢弃的草稿不入栈）。新建 Diff 让到 `⇧⌘D`。
+- Format 菜单用 `⌘B` / `⌘I` / `⌘K` / `⇧⌘C` / `⇧⌘X`，标题 `⌥⌘1`–`⌥⌘6`、正文 `⌥⌘0`，列表 `⇧⌘7/8/9`，引用 `⇧⌘.`。`⌘K` 做成菜单项后，MyGo 的 `⌘K` 折叠和弦不再可达，Markdown 里没有需要它的场合。
+- `⌘=`/`⌘-`/`⌘0` 缩放（`zoomLevels` 九档，`normalZoom = 3`），`⌘G` / `⌘⇧G` 在阅读模式步进查找。
+- 键位定义集中在 `shortcuts.go` 的常量与 `shortcutGroups`，菜单与设置里的 Shortcuts 页读同一份，`keycaps` 负责把 `CmdOrCtrl+Shift+T` 写成 `⇧⌘T`。`TestMenuCarriesTheShortcutTable` 盯住两边不漂移。
 - **坑：菜单 accelerator 解析不了 `CmdOrCtrl+Plus`**（`mygo/internal/darwin` 只把单字符或具名键转成 keyEquivalent），所以放大改用 `CmdOrCtrl+=`。
 - 自动换行是应用级 `markdownNoWrap`，在 `documentView` 里写给源码与 Mixed 共用的 `d.source.SoftWrap`。Diff 用独立的 `DiffState.Wrap`（`TestMarkdownWrapAndDiffAreIndependent`）。
 - 源码、Mixed 和分栏编辑区使用 `ScrollEndViewportFraction = .5`，滚到底时最后一行停在视口中间附近。点击下方留白会把光标放到文末。分栏预览按源码实际内容的滚动范围同步。
@@ -104,9 +111,10 @@
 
 ## 文档语言与高亮
 
+- 图片链接保持 UTF-8 原样，只有空格、括号、`[]` 才用 `<…>` 包裹（`markdownPath`）。`url.URL.String()` 会把中文目录写成 `%E8%8D%89…`，正文里读起来就是乱码。重命名文档时 `<旧名>.assets` 一起改名并改写正文链接。
 - `documentLanguage(path)`：`.html/.htm/.xhtml` 等走 HTML 语言与 `htmlSource` 主题，其余一律 Markdown。**坑：曾把 `.html` 当 Markdown 高亮，整行标签刷成同一块亮绿，用户评价「雷人」。** 保存后也要重新 `SetLanguage`（`document.save`）。
 - Markdown 的当前行用高亮行号标记，关闭行号时在光标所在的显示行旁画短线。选区用贴合字符范围的圆角底色。单光标的绘制可以短暂滑行，键入、滚动定位和输入法仍读即时位置。
-- Source、Mixed 与 Preview 的统计是纸内右下角的角标：高 26、只左上圆角 10、右下角沿用纸张 9 点、上/左各一条白 6% 细线、底纹为纸色混入 2% 墨色、文字 10.5 点。它浮在纸上不占正文高度，窗口窄于 760 或纸窄于 230 时不显示。悬停给出完整统计，代价是纸内右下角约 175×26 的点击不再落在正文上（原来这块是统计页脚，同样不可编辑）。
+- Source、Mixed 与 Preview 的统计仍是纸内右下角的角标：高 26、只左上圆角 10、右下角沿用纸张 9 点、上/左各一条白 6% 细线、底纹为纸色混入 2% 墨色、文字 10.5 点。它浮在纸上不占正文高度，窗口窄于 760 或纸窄于 230 时不显示。悬停给出完整统计，代价是纸内右下角约 175×26 的点击不再落在正文上（原来这块是统计页脚，同样不可编辑）。
 - 预览里的代码块使用 `markdown.Theme.CodeColors = &source`，所以源码主题改动会同步到预览。
 
 ## 纸面阴影与分栏裁剪

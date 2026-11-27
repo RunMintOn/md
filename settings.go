@@ -75,6 +75,7 @@ const (
 	editorPage
 	appearancePage
 	defaultAppsPage
+	shortcutsPage
 )
 
 func (a *application) showSettings() {
@@ -101,7 +102,7 @@ func (a *application) settingsView(c *ui.Context) {
 		paperSheet(c, style, style.ui.Surface).Children(func() {
 			ui.Row(c.Key("settings-tabs")).FillWidth().Shrink(0).Gap(5).Padding(8, 16).
 				Role(ui.RoleTabList).Label("Settings page").FocusGroup(ui.Horizontal).Children(func() {
-				for i, name := range []string{"General", "Editor", "Appearance", "Default Apps"} {
+				for i, name := range []string{"General", "Editor", "Appearance", "Default Apps", "Shortcuts"} {
 					viewOption(c.Key(i), name, name, nil, false, i == a.settingsPage).
 						Role(ui.RoleTab).OnClick(func() { a.settingsPage = i })
 				}
@@ -113,7 +114,7 @@ func (a *application) settingsView(c *ui.Context) {
 				return
 			}
 			ui.Scroll(page).Fill().MinHeight(0).Children(func() {
-				ui.Column(page).FillWidth().Gap(15).Padding(22, 28).Children(func() {
+				ui.Column(page).FillWidth().Gap(18).Padding(22, 28).Children(func() {
 					switch a.settingsPage {
 					case generalPage:
 						a.generalSettings(page, p)
@@ -121,6 +122,8 @@ func (a *application) settingsView(c *ui.Context) {
 						a.editorSettings(page, p)
 					case appearancePage:
 						a.appearanceSettings(page, p)
+					case shortcutsPage:
+						a.shortcutsSettings(page)
 					}
 				})
 			})

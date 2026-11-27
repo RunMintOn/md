@@ -154,7 +154,7 @@ func (d *document) save(path string, overwrite bool) error {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0644); err != nil {
 			return err
 		}
-		src = strings.ReplaceAll(src, target, (&url.URL{Path: filepath.ToSlash(filepath.Join(assetDir, name))}).String())
+		src = strings.ReplaceAll(src, target, markdownPath(filepath.Join(assetDir, name)))
 	}
 	var out bytes.Buffer
 	if src == d.source.Buffer.String() {
@@ -181,22 +181,26 @@ func (d *document) save(path string, overwrite bool) error {
 	return nil
 }
 
-func rebaseImages(src, oldPath, newPath string) string {
+// markdownPath is a link for a relative path, as written: UTF-8 stays
+// readable, and only what Markdown would split gets out of the way.
+func markdownPath(path string) string {
+	link := strings.NewReplacer("#", "%23", "?", "%3F", "<", "%3C", ">", "%3E").
+		Replace(filepath.ToSlash(path))
+	if strings.ContainsAny(link, " ()[]") {
+		return "<" + link + ">"
+	}
+	return link
+}
+
+// rewriteImageTargets gives every image destination to rewrite, and takes
+// its new link, or false to leave it. Code spans and code blocks keep their
+// examples: only parsed images and reference definitions pass through.
+func rewriteImageTargets(src string, rewrite func(dest string) (string, bool)) string {
 	change := func(match string, pattern *regexp.Regexp) string {
 		m := pattern.FindStringSubmatch(match)
-		target := strings.Trim(m[2], "<>")
-		u, err := url.Parse(target)
-		if err != nil || u.IsAbs() || u.Path == "" || filepath.IsAbs(u.Path) {
+		link, ok := rewrite(strings.Trim(m[2], "<>"))
+		if !ok {
 			return match
-		}
-		rel, err := filepath.Rel(filepath.Dir(newPath), filepath.Join(filepath.Dir(oldPath), u.Path))
-		if err != nil {
-			return match
-		}
-		u.Path, u.RawPath = filepath.ToSlash(rel), ""
-		link := u.String()
-		if strings.HasPrefix(m[2], "<") {
-			link = "<" + link + ">"
 		}
 		return m[1] + link
 	}
@@ -228,6 +232,101 @@ func rebaseImages(src, oldPath, newPath string) string {
 		return change(match, referenceTarget)
 	}))
 	return out.String()
+}
+
+// rename moves the document to path, taking its asset folder and the
+// links to it along. The text is saved as part of the move, because a file
+// whose links point at a folder that no longer exists is worse off.
+func (d *document) rename(path string) error {
+	old := d.path
+	if old == "" {
+		return errors.New("the document has no file yet")
+	}
+	if path == old {
+		return nil
+	}
+	if _, err := os.Stat(path); err == nil {
+		return fmt.Errorf("%s already exists", filepath.Base(path))
+	}
+	oldBase := strings.TrimSuffix(filepath.Base(old), filepath.Ext(old))
+	newBase := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	oldAssets := filepath.Join(filepath.Dir(old), oldBase+".assets")
+	newAssets := filepath.Join(filepath.Dir(path), newBase+".assets")
+	assetsMoved := false
+	if oldAssets != newAssets {
+		if _, err := os.Stat(newAssets); err == nil {
+			return fmt.Errorf("%s already exists", filepath.Base(newAssets))
+		}
+	}
+	src := d.source.Buffer.String()
+	text := src
+	if oldBase != newBase {
+		text = rewriteImageTargets(src, func(dest string) (string, bool) {
+			if dest == oldBase+".assets" {
+				return markdownPath(newBase + ".assets"), true
+			}
+			if rest, ok := strings.CutPrefix(dest, oldBase+".assets/"); ok {
+				return markdownPath(newBase + ".assets/" + rest), true
+			}
+			return "", false
+		})
+	}
+	data := []byte(text)
+	if d.source.Buffer.LineEnding() == "\r\n" {
+		data = []byte(strings.ReplaceAll(text, "\n", "\r\n"))
+	}
+	if oldAssets != newAssets {
+		if _, err := os.Stat(oldAssets); err == nil {
+			if err := os.Rename(oldAssets, newAssets); err != nil {
+				return err
+			}
+			assetsMoved = true
+		}
+	}
+	if text == src {
+		if err := os.Rename(old, path); err != nil {
+			if assetsMoved {
+				os.Rename(newAssets, oldAssets)
+			}
+			return err
+		}
+	} else {
+		if err := os.WriteFile(path, data, 0644); err != nil {
+			if assetsMoved {
+				os.Rename(newAssets, oldAssets)
+			}
+			return err
+		}
+		// The new file holds the text; a leftover of the old name is a
+		// duplicate the file browser can show, not a broken document.
+		os.Remove(old)
+	}
+	d.mu.Lock()
+	d.path = path
+	d.mu.Unlock()
+	d.source.Buffer.SetLanguage(documentLanguage(path))
+	if text != src {
+		d.source.Buffer.Set(text)
+	}
+	d.source.Buffer.MarkSaved()
+	d.mu.Lock()
+	d.saved, d.conflict = data, false
+	d.mu.Unlock()
+	return nil
+}
+
+func rebaseImages(src, oldPath, newPath string) string {
+	return rewriteImageTargets(src, func(target string) (string, bool) {
+		u, err := url.Parse(target)
+		if err != nil || u.IsAbs() || u.Path == "" || filepath.IsAbs(u.Path) {
+			return "", false
+		}
+		rel, err := filepath.Rel(filepath.Dir(newPath), filepath.Join(filepath.Dir(oldPath), u.Path))
+		if err != nil {
+			return "", false
+		}
+		return markdownPath(rel), true
+	})
 }
 
 func (d *document) loadImage(target string) (ui.ImageSource, error) {

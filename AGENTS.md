@@ -33,6 +33,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 - JS 与 SVG 处理在 `render_darwin.go`（CGO 调 JavaScriptCore）、`raster_darwin.m`（NSImage → PNG）。
 - **坑：AppKit 不解析 CSS 自定义属性和样式表。** Pele 输出大量 `var(--pele-*)`；`renderer/pele.js` 必须把变量内联展开并删除样式声明，深色模式显式覆盖调色板，否则图形全黑或透明。
 - **坑：`ui.SVG` 不绘制 SVG 文字与 marker。** 直接显示 Pele 输出会丢标签和箭头，所以先光栅化为 Bitmap。光栅图显示宽度用 AppKit 的 `image.size.width`（DIP），不是像素宽，否则 Retina 下放大一倍。
+- **坑：原生 SVG 渲染不认 `tspan` 的定位。** Pele 把折行的标签写成多个带 x/y 的 `<tspan>`，原生渲染会叠成一行，长中文标签因此跑出节点框并被画布裁掉。`renderer/pele.js` 在返回前把带定位的 `tspan` 拆成各自绝对坐标的 `<text>`，`TestMermaidWrappedLabelsStayInTheirNodes` 盯住这条。
 - 缓存：`drawing.diagrams` / `formulas` 以源码为键，超过 48/256 项整体清空。
 
 ## 文档与视图模型
@@ -49,7 +50,8 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 文件与图片
 
-- **坑：图片路径 rebase 不能用正则扫全文。** 必须用 `parser` 遍历 `parser.Image` inline 与引用定义行（`[id]: path`），否则会改到行内代码与围栏代码里的示例。见 `document.go::rebaseImages` 与 `TestSaveAsRebasesImagesOutsideCode`。
+- **坑：图片路径改写不能用正则扫全文。** 必须用 `parser` 遍历 `parser.Image` inline 与引用定义行（`[id]: path`），否则会改到行内代码与围栏代码里的示例。入口是 `document.go::rewriteImageTargets`，`rebaseImages` 与重命名都走它。`TestSaveAsRebasesImagesOutsideCode` 覆盖。
+- 图片链接保持 UTF-8 原样（`markdownPath`），只有空格与括号才用 `<…>` 包裹。用 `url.URL.String()` 会把中文目录写成百分号转义，正文里看起来像乱码。旧文档里的 `%E8…` 仍能读取。
 - 粘贴图片：剪贴板 PNG 走 `transfer.PNG`，JPEG 需尝试 `"image/jpeg"` 与 `"public.jpeg"`；先存 `pending` 供预览，保存时写入 `<文件名>.assets/` 并改写为相对路径。
 - 冲突保护：保存前比对磁盘内容与上次读入内容；保存后 `MarkSaved()`。窗口关闭与退出走 `OnBeforeQuit` / `OnClose` 的草稿确认，异步面板期间 `busy` 标记避免重入。
 - 原生对话框（`files.go`）在后台 goroutine 里跑，回到主线程才改文档状态。
@@ -59,6 +61,8 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 - 桌面顶两行各 36 点：第一行窗口按钮、大纲开关、视图切换、折行、查找、保存、打开，第二行标签与新建。文档纸没有纸头，统计是右下角浮标的角标。视觉取值见 `docs/ui.md`。
 - `tab.setMode` 是唯一视图入口，记录 `lastEdit`、阅读位置与选区以便预览往返。
 - 源码、Mixed、分栏共用一套源码查找；整页预览用 `readingState` 的 parser 索引，配 `Options.ObserveBlock` / `DecorateSpans` 定位与高亮，不切回源码。分栏把命中用 `DecorateSourceSpan` 映射到渲染文字。检索入口是 `find.go`。
+- 键位只在 `shortcuts.go` 定义一次：常量给菜单，`shortcutGroups` 给设置里的 Shortcuts 页，`keycaps` 统一写成 `⇧⌘T`。新增快捷键时改这里，不要另写一份。`⌘K` 已让给链接，MyGo 的折叠和弦不再可达。
+- 恢复关闭的标签走 `application.closed`（`workspace.go::rememberClosed` / `reopenClosed`），上限 20，选 Don't Save 的草稿不入栈。重命名在 `rename.go` 与 `document.rename`，`<旧名>.assets` 跟着改名并改写正文链接。
 - 会话恢复写 `PathUserData/workspace.json`，记录已命名文档、标签顺序、视图、滚动、选区与缩放。偏好设置写 `PathUserData/settings.json`，两者都在 `PathUserData` 下。
 - 高亮按语言分流：HTML 走 HTML 语言与 `htmlSource` 主题，其余走 Markdown。`.html` 曾误用 Markdown 高亮，整行标签刷成同一块亮绿。
 - 细节、色值与决策原因见 `docs/ui.md`。
@@ -72,6 +76,9 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 - Dock 跨桌面唤出已验证（2026-11）：在另一普通桌面点 Dock，原窗口移动到当前桌面，标签与草稿保留。代价是切回该桌面时前台可能被别的应用拿走，原因、已验证的失败改法与未尝试的私人 API 路线见 `docs/spaces.md`。
 - 系统保存/打开面板、Finder 双击与「打开方式」、真实剪贴板粘贴。
 - 真实 Finder 拖放、系统菜单快捷键在真实窗口里的触发、中文输入法、触控板滚动与大文件（MB 级）性能。
+- 本轮新增的菜单键位（`⇧⌘[`/`⇧⌘]`、`⌃⌘←→`、`⌘⇧7/8/9`、`⌥⌘1–6`、`⌘⇧.`）只在离屏断言过字符串与动作，没有在真窗口按过。带 Shift 的标点键位最容易在 NSMenuItem 上失配。
+- 标签双击改名、点击别处提交、脏标签圆点与叉的切换都过了离屏断言，真实指针与输入法未走查。
+- Mixed 里的 Mermaid 只在离屏看过一张图，滚动到围栏时的重绘与大图性能未测。
 - 本轮按组件对齐的界面只过了离屏断言：大纲两态、分栏查找与预览命中、标签悬停/拖放/溢出、Diff 行数与折叠都未在真窗口走查。
 - 收尾时一次 `make test` 收到 `SIGTRAP`（故障线程 `JSC Heap Collector Thread`），后续七次复测全通过，原因未定。复现步骤见 `docs/paper-ui.md`「下次验证与安装」。
 - 公式在多行块、复杂 TeX（`\begin{align}` 等）未逐一验证。

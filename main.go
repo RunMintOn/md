@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -78,6 +79,11 @@ type application struct {
 	zoom           int
 	session        string
 	markdownNoWrap bool
+	closed         []*tab
+	renaming       *tab
+	renameText     string
+	renameFocused  bool
+	announced      string
 }
 
 var startDogfood func(*application) bool
@@ -293,7 +299,7 @@ func pasteImage(d *document, state *editor.State, ev ui.InputEvent) bool {
 		if f != transfer.PNG {
 			ext = ".jpg"
 		}
-		name := "image-" + rand.Text() + ext
+		name := "image-" + rand.Text()[:8] + ext
 		d.mu.Lock()
 		d.pending[name] = data
 		d.mu.Unlock()
@@ -305,6 +311,14 @@ func pasteImage(d *document, state *editor.State, ev ui.InputEvent) bool {
 
 func (a *application) view(c *ui.Context) {
 	a.workspaceShortcuts(c)
+	switch {
+	case a.status == "":
+		a.announced = ""
+	case a.status != a.announced:
+		// A status bar is seen; a screen reader only hears what it is told.
+		c.Announce(a.status)
+		a.announced = a.status
+	}
 	t := a.active
 	if t == nil {
 		return
@@ -340,7 +354,7 @@ func (a *application) view(c *ui.Context) {
 			})
 		})
 		if a.status != "" {
-			ui.Text(c, a.status).FillWidth().Background(style.ui.Surface).Wrap().
+			ui.Text(c, a.status).Role(ui.RoleStatus).FillWidth().Background(style.ui.Surface).Wrap().
 				Padding(6, 16).FontSize(12).TextColor(style.ui.TextMuted)
 		}
 	})
@@ -409,7 +423,7 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 	if live {
 		d.source.Theme = &style.liveSource
 		d.source.MinLineNumberDigits = 1
-		t.applyMixed(c, style.reading[0][normalZoom].CodeBackground, first, last)
+		t.applyMixed(a, c, style, first, last)
 	} else if t.mixed.active {
 		d.source.SetLineStyles(nil)
 		d.source.TextBackgrounds = nil
@@ -654,13 +668,33 @@ func (a *application) menu() *mygo.Menu {
 	item := func(label, key string, f func()) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: label, Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) { f() }}
 	}
-	view := func(m int) func() {
-		return func() {
+	// Formatting only touches the document window, never the one in front
+	// of Settings.
+	format := func(label, key string, cmd formatCommand) *mygo.MenuItem {
+		return &mygo.MenuItem{Label: label, Accelerator: key,
+			Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+				if win == a.win {
+					a.format(cmd)
+				}
+			}}
+	}
+	view := func(m int) *mygo.MenuItem {
+		return item(markdownModes[m].label, [...]string{keySource, keyMixed, keyPreview, keySplit}[m], func() {
 			if t := a.active; t != nil && t.doc != nil {
 				t.setMode(m)
 				a.update()
 			}
-		}
+		})
+	}
+	headings := []*mygo.MenuItem{
+		format("Heading 1", keyHeading(1), formatHeading1),
+		format("Heading 2", keyHeading(2), formatHeading2),
+		format("Heading 3", keyHeading(3), formatHeading3),
+		format("Heading 4", keyHeading(4), formatHeading4),
+		format("Heading 5", keyHeading(5), formatHeading5),
+		format("Heading 6", keyHeading(6), formatHeading6),
+		mygo.Separator(),
+		format("Paragraph", keyParagraph, formatParagraph),
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
@@ -671,48 +705,84 @@ func (a *application) menu() *mygo.Menu {
 			mygo.Separator(), {Role: mygo.RoleQuit},
 		}},
 		{Label: "File", Submenu: []*mygo.MenuItem{
-			item("New Markdown", "CmdOrCtrl+N", func() { a.add(nil, ""); a.window() }),
-			item("New Tab", "CmdOrCtrl+T", func() { a.add(nil, ""); a.window() }),
-			item("New Text Diff", "CmdOrCtrl+Shift+T", func() { a.newDiff(); a.window() }),
-			item("Open…", "CmdOrCtrl+O", a.pick),
+			item("New Markdown", keyNewMarkdown, func() { a.add(nil, ""); a.window() }),
+			item("New Tab", keyNewTab, func() { a.add(nil, ""); a.window() }),
+			item("New Text Diff", keyNewDiff, func() { a.newDiff(); a.window() }),
+			item("Reopen Closed Tab", keyReopenClosed, a.reopenClosed),
+			item("Open…", keyOpen, a.pick),
 			{Role: mygo.RoleOpenRecent},
-			{Type: mygo.MenuItemSeparator},
-			item("Save", "CmdOrCtrl+S", func() { a.requestSave(a.active, false) }),
-			item("Save As…", "CmdOrCtrl+Shift+S", func() { a.requestSave(a.active, true) }),
+			mygo.Separator(),
+			item("Save", keySave, func() { a.requestSave(a.active, false) }),
+			item("Save As…", keySaveAs, func() { a.requestSave(a.active, true) }),
+			item("Rename…", keyRename, func() { a.requestRename(a.active) }),
 			item("Revert to Saved…", "", func() { a.revert(a.active) }),
-			{Type: mygo.MenuItemSeparator},
-			item("Close Tab", "CmdOrCtrl+W", func() { a.requestClose(a.active, false) }),
-			item("Close Window", "CmdOrCtrl+Shift+W", func() {
+			mygo.Separator(),
+			item("Close Tab", keyCloseTab, func() { a.requestClose(a.active, false) }),
+			item("Close Window", keyCloseWindow, func() {
 				if a.win != nil {
 					a.win.Close()
 				}
 			}),
 		}},
 		{Label: "Edit", Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, {Type: mygo.MenuItemSeparator},
+			{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, mygo.Separator(),
 			{Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll},
-			{Type: mygo.MenuItemSeparator},
-			item("Find…", "CmdOrCtrl+F", func() { a.command(editor.Find) }),
-			item("Find Next", "CmdOrCtrl+G", func() { a.command(editor.FindNext) }),
-			item("Find Previous", "CmdOrCtrl+Shift+G", func() { a.command(editor.FindPrevious) }),
-			item("Find and Replace…", "CmdOrCtrl+Alt+F", func() { a.command(editor.FindReplace) }),
+			mygo.Separator(),
+			item("Find…", keyFind, func() { a.command(editor.Find) }),
+			item("Find Next", keyFindNext, func() { a.command(editor.FindNext) }),
+			item("Find Previous", keyFindPrevious, func() { a.command(editor.FindPrevious) }),
+			item("Find and Replace…", keyReplace, func() { a.command(editor.FindReplace) }),
+		}},
+		{Label: "Format", Submenu: []*mygo.MenuItem{
+			format("Bold", keyBold, formatBold),
+			format("Italic", keyItalic, formatItalic),
+			format("Strikethrough", keyStrike, formatStrike),
+			format("Inline Code", keyCode, formatCode),
+			format("Link…", keyLink, formatLink),
+			mygo.Separator(),
+			{Label: "Heading", Submenu: headings},
+			mygo.Separator(),
+			format("Bullet List", keyBulletList, formatBullet),
+			format("Numbered List", keyNumberList, formatNumbered),
+			format("Task List", keyTaskList, formatTask),
+			format("Quote", keyQuote, formatQuote),
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
-			item("Source", "CmdOrCtrl+1", view(sourceMode)), item("Mixed", "CmdOrCtrl+2", view(mixedMode)),
-			item("Preview", "CmdOrCtrl+3", view(previewMode)), item("Split", "CmdOrCtrl+4", view(splitMode)),
-			item("Toggle Preview", "CmdOrCtrl+Shift+V", a.togglePreview),
-			item("Toggle Outline", "CmdOrCtrl+Alt+1", a.toggleOutline),
-			{Type: mygo.MenuItemSeparator},
-			item("Zoom In", "CmdOrCtrl+=", func() { a.changeZoom(1) }),
-			item("Zoom Out", "CmdOrCtrl+-", func() { a.changeZoom(-1) }),
-			item("Actual Size", "CmdOrCtrl+0", a.resetZoom),
+			view(sourceMode), view(mixedMode), view(previewMode), view(splitMode),
+			item("Toggle Preview", keyTogglePreview, a.togglePreview),
+			item("Toggle Outline", keyOutline, a.toggleOutline),
+			item("Wrap Lines", keyWrap, a.toggleMarkdownWrap),
+			mygo.Separator(),
+			item("Zoom In", keyZoomIn, func() { a.changeZoom(1) }),
+			item("Zoom Out", keyZoomOut, func() { a.changeZoom(-1) }),
+			item("Actual Size", keyActualSize, a.resetZoom),
 		}},
 		{Label: "Tabs", Submenu: []*mygo.MenuItem{
-			item("Next Tab", "Ctrl+Tab", func() { a.cycleTab(1) }),
-			item("Previous Tab", "Ctrl+Shift+Tab", func() { a.cycleTab(-1) }),
+			item("Previous Tab", keyPreviousTab, func() { a.cycleTab(-1) }),
+			item("Next Tab", keyNextTab, func() { a.cycleTab(1) }),
+			item("Cycle Tabs", "Ctrl+Tab", func() { a.cycleTab(1) }),
+			mygo.Separator(),
+			item("Move Tab Left", keyMoveTabLeft, func() { a.moveActiveTab(-1) }),
+			item("Move Tab Right", keyMoveTabRight, func() { a.moveActiveTab(1) }),
 		}},
 		{Role: mygo.RoleWindowMenu},
 	})
+}
+
+func (a *application) moveActiveTab(step int) bool {
+	t := a.active
+	if t == nil {
+		return false
+	}
+	from := slices.Index(a.tabs, t)
+	to := from + step
+	if from < 0 || to < 0 || to >= len(a.tabs) {
+		return false
+	}
+	a.tabs[from], a.tabs[to] = a.tabs[to], a.tabs[from]
+	a.revealTab = t
+	a.update()
+	return true
 }
 
 func (a *application) error(err error) {

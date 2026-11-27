@@ -58,24 +58,27 @@ func TestCompactToolbarAndOverflowTabs(t *testing.T) {
 	}
 }
 
-func TestDirtyTabKeepsDotWhileHoveringClose(t *testing.T) {
+func TestDirtyTabSwapsDotForClose(t *testing.T) {
 	a := &application{drawing: newDrawing()}
 	a.add(nil, "draft.md")
 	a.active.doc.source.Insert("draft")
 	view := ui.NewTester(a.view, 900, 520)
-	dot, ok := view.Find("Unsaved changes")
-	if !ok {
+	if _, ok := view.Find("Unsaved changes"); !ok {
 		t.Fatal("an idle dirty tab did not show its unsaved indicator")
 	}
-	box, _ := view.Find("Close draft.md")
-	view.Move(box.X+box.W/2, box.Y+box.H/2)
+	tab, _ := view.Find("draft.md")
+	view.Move(tab.X+8, tab.Y+8)
 	view.Frame()
-	hovered, ok := view.Find("Unsaved changes")
-	if !ok || hovered != dot {
-		t.Fatal("hovering the close control hid the unsaved dot")
+	if _, ok := view.Find("Unsaved changes"); ok {
+		t.Fatal("the unsaved dot stayed beside the close control")
 	}
-	if box.X < dot.X+dot.W {
-		t.Fatalf("the close control overlaps the unsaved dot: close %+v, dot %+v", box, dot)
+	if _, ok := view.Find("Close draft.md"); !ok {
+		t.Fatal("hovering the tab did not reveal its close control")
+	}
+	view.Move(880, 500)
+	view.Frame()
+	if _, ok := view.Find("Unsaved changes"); !ok {
+		t.Fatal("leaving the tab did not give the unsaved dot back")
 	}
 }
 
@@ -191,4 +194,40 @@ func TestEditorScreenshots(t *testing.T) {
 </html>
 `), "markup.html")
 	save("html-dark")
+}
+
+func TestTabStatesScreenshots(t *testing.T) {
+	out := os.Getenv("MD_EDITOR_SCREENSHOTS")
+	if out == "" {
+		t.Skip("no output directory")
+	}
+	a := &application{drawing: newDrawing()}
+	a.add([]byte("first"), "/tmp/first.md")
+	a.add([]byte("second"), "/tmp/second.md")
+	a.active.doc.source.Insert("edit ")
+	a.add([]byte("third"), "/tmp/third.md")
+	view := ui.NewTester(a.view, 900, 520)
+	view.Move(880, 500)
+	view.Frame()
+	saveTestImage(t, filepath.Join(out, "tabs-idle.png"), view.Image())
+	box, _ := view.Find("second.md")
+	view.Move(box.X+box.W/2, box.Y+box.H/2)
+	view.Frame()
+	saveTestImage(t, filepath.Join(out, "tabs-hover.png"), view.Image())
+	a.requestRename(a.tabs[1])
+	view.Frame()
+	saveTestImage(t, filepath.Join(out, "tabs-rename.png"), view.Image())
+}
+
+func TestTabWidthDoesNotChangeWhenDirty(t *testing.T) {
+	a := &application{drawing: newDrawing()}
+	a.add(nil, "draft.md")
+	view := ui.NewTester(a.view, 900, 520)
+	before, _ := view.Find("Close draft.md")
+	a.active.doc.source.Insert("x")
+	view.Frame()
+	after, _ := view.Find("Close draft.md")
+	if before != after {
+		t.Fatalf("the tab moved when it became dirty: %+v then %+v", before, after)
+	}
 }

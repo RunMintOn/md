@@ -4,3 +4,4 @@
 /assets/*.js
 /assets/*.LEGAL.txt
 .DS_Store
+.scratch/
