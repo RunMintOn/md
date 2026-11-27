@@ -4,7 +4,7 @@
 
 - 改界面、控件、配色：先读 `docs/ui.md`。对照画板或改纸面配色、统计和默认应用时，再读 `docs/paper-ui.md`。
 - 改 MyGo 相关代码、升级依赖、用到陌生 API：先读 `docs/mygo.md`（`prepare-mygo.py` 的补丁清单与失效条件、可用 API 事实、踩坑）。
-- 查看真实窗口或更新本机安装版时读 `docs/dogfood.md`。应用改动验证通过后，按其中的安装步骤更新 `~/Applications/md.app`。
+- 查看真实窗口时先读 `docs/dogfood.md`。应用改动验证通过后，直接按其中的安装步骤更新 `~/Applications/md.app`，无需再次确认。
 - 预览里图片、公式与查找高亮共用行内对象与 `DecorateSpans` / `DecorateSourceSpan`，改其中一处先读 `docs/mygo.md` 的补丁适用条件；Diff 粘贴性能用 `BenchmarkDiffPaste` 复测。
 - 改窗口、桌面（Space）、Dock 唤出与焦点相关的行为：先读 `docs/spaces.md`（`MoveToActiveSpace` 的取舍、已验证的失败改法、桌面取证手法）。
 - 改动界面后要对照画板，照 `docs/paper-ui.md`「画板」的取图与 `.build` overlay 取样流程，不要往仓库加临时截图测试。
@@ -38,7 +38,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 ## 文档与视图模型
 
 - 一个 `document` 持有一个 `editor.State`（MyGo 原生代码编辑器，Markdown 语言）；源码、Mixed、预览、分栏共用同一份 Markdown 源与同一份选区。
-- 四种视图：源码、混合、预览、分栏（`main.go` 的 `sourceMode`…）。分栏用 `ui.SplitPercent`，滚动同步靠 `sourcePane.Bounds(c).H` 与 `LineTop(LineCount())` 的比例写 `ScrollState.Y`。
+- 四种视图：源码、混合、预览、分栏（`main.go` 的 `sourceMode`…）。分栏用 `ui.SplitPercent`，滚动同步按源码实际内容的滚动比例写 `ScrollState.Y`。
 - 预览文本缓存：`document.markdown()` 按 `Buffer.Version()` 缓存字符串，预览每帧都取它，避免重复转换全文。
 
 ## 混合编辑（`mixed.go`）

@@ -294,3 +294,47 @@ func TestMarkdownWrapAndDiffAreIndependent(t *testing.T) {
 		t.Fatal("Markdown wrap did not turn back on in Split")
 	}
 }
+
+func TestDocumentCanScrollPastEndWhileEditing(t *testing.T) {
+	text := strings.Repeat("A line of text.\n", 48) + "Last line with room to keep writing"
+	for _, tc := range []struct {
+		name  string
+		mode  int
+		label string
+	}{
+		{"Source", sourceMode, "Markdown source"},
+		{"Mixed", mixedMode, "Live Markdown editor"},
+		{"Split", splitMode, "Markdown source"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &application{drawing: newDrawing()}
+			a.add([]byte(text), "notes.md")
+			tab := a.active
+			tab.setMode(tc.mode)
+			view := ui.NewTester(a.view, 1080, 600)
+			source := &tab.doc.source
+			for _, height := range []int{600, 800} {
+				view.SetSize(1080, height)
+				bounds, ok := view.Find(tc.label)
+				if !ok {
+					t.Fatalf("missing editor %q", tc.label)
+				}
+				view.Scroll(bounds.X+bounds.W/2, bounds.Y+bounds.H/2, 0, 5000)
+				last := source.LineTop(source.Buffer.LineCount()-1) - source.ScrollY()
+				if ratio := last / source.ViewportHeight(); ratio < .4 || ratio > .6 {
+					t.Fatalf("last line is at %.0f%% of the editor at the scroll limit", ratio*100)
+				}
+			}
+			y := source.ScrollY()
+			bounds, _ := view.Find(tc.label)
+			view.ClickAt(bounds.X+72, bounds.Y+bounds.H*.75)
+			view.Type(" continued")
+			if got := source.Buffer.String(); got != text+" continued" {
+				t.Fatal("clicking the space below the last line did not place the caret at the document end")
+			}
+			if got := source.ScrollY(); got != y {
+				t.Fatalf("typing jumped the editor from %.0f to %.0f", y, got)
+			}
+		})
+	}
+}

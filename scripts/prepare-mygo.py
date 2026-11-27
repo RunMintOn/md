@@ -4,7 +4,7 @@ import shutil
 import stat
 import subprocess
 
-from mygo_views import patch_editor_paint, patch_color_well, patch_diff, patch_diff_panes, patch_inline_images, patch_line_images, patch_line_number_width, patch_paper_find, replace
+from mygo_views import patch_editor_paint, patch_color_well, patch_diff, patch_diff_panes, patch_inline_images, patch_line_images, patch_line_number_width, patch_paper_find, patch_scroll_end, replace
 
 subprocess.run(["go", "mod", "download", "github.com/egoist/mygo"], check=True)
 module = pathlib.Path(subprocess.check_output(
@@ -199,6 +199,7 @@ patch_paper_find(local / "ui/editor", local / "ui/markdown")
 patch_editor_paint(local / "ui/editor")
 patch_line_images(local / "ui/editor", local / "ui/markdown")
 patch_line_number_width(local / "ui/editor")
+patch_scroll_end(local / "ui/editor")
 editor_dir = local / "ui/editor"
 editor_dir.chmod(editor_dir.stat().st_mode | stat.S_IWUSR)
 shutil.copyfile(pathlib.Path(__file__).with_name("mygo_line_images.go.txt"), editor_dir / "line_images.go")

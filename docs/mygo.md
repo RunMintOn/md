@@ -23,6 +23,7 @@
 | `ui/editor/state.go`、`editor.go`、`build.go`、`parts.go`、`find.go` | 外置查找条、源码命中范围 | 纸头下方放置原生查找条。分栏预览使用与源码相同的一套命中 |
 | `ui/editor/state.go`、`editor.go`、`paint.go` | 文本边距、当前行边缘标记、圆角选区与背景、绘制光标滑行 | 排版正文列，同时把滚动条留在边缘。保留真实光标位置给命令与输入法 |
 | `ui/editor/state.go` | `MinLineNumberDigits` | Mixed 的行号宽度随实际位数变化，其它编辑器沿用三位最小宽度 |
+| `ui/editor/{state,editor}.go` | `ScrollEndViewportFraction` | 文档编辑区滚到底时留出半屏 |
 | `ui/markdown/view.go`、`code.go` | `Options.DecorateSourceSpan` | 用段落的复制映射和代码行的源码偏移画分栏命中 |
 | `ui/editor/{state,editor,display,paint,line_images}.go`、`ui/markdown/image.go` | `State.LineImages` 和共享图片缓存 | Mixed 图片与源码共用滚动和可见行布局 |
 | `ui/colorpicker.go`、`api_gen.go` | `ColorWell` 的不透明模式 | 主题色取色保留 HSB、色值和色板，透明度固定为 100% |

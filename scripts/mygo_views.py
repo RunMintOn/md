@@ -78,6 +78,39 @@ def patch_line_number_width(editor):
 		readOnly: st.ReadOnly,""")
 
 
+def patch_scroll_end(editor):
+    state = editor / "state.go"
+    replace(state, "\tNoScrollPastEnd bool\n", """	NoScrollPastEnd bool
+	// ScrollEndViewportFraction keeps this fraction of the viewport above
+	// the end of the content at the scroll limit, when scrolling past the
+	// end is enabled. Zero lets the last display row reach the top.
+	ScrollEndViewportFraction float64
+""")
+    replace(state, "scrollMargin: scrollMargin,", "scrollMargin: scrollMargin,\n\t\tscrollEndViewportFraction: st.ScrollEndViewportFraction,")
+    ed = editor / "editor.go"
+    replace(ed, "\tscrollPastEnd bool\n", "\tscrollPastEnd bool\n\tscrollEndViewportFraction float64\n")
+    replace(ed, """	if ed.o.scrollPastEnd {
+		return max(0, total-float64(ed.view.lineHeight))
+	}
+	return max(0, total-float64(ed.viewH))""", """	visible := float64(ed.viewH)
+	if ed.o.scrollPastEnd {
+		visible = max(float64(ed.view.lineHeight), visible*ed.o.scrollEndViewportFraction)
+	}
+	return max(0, total-visible)""")
+    replace(ed, """	line := v.heights.lineAt(y)
+	g := v.heights.geometry(line)
+	if g.hidden {
+		return v.text.LineEnd(line)
+	}""", """	if ed.o.scrollPastEnd && y >= v.heights.total() {
+		return v.text.Len()
+	}
+	line := v.heights.lineAt(y)
+	g := v.heights.geometry(line)
+	if g.hidden {
+		return v.text.LineEnd(line)
+	}""")
+
+
 def patch_diff(editor):
     # An aligned hunk needs the pairing offset up front. Only painted
     # rows need their two lines tokenized and compared.

@@ -99,6 +99,7 @@
 - `⌃Tab` / `⌃⇧Tab` 切换标签；`⌘=`/`⌘-`/`⌘0` 缩放（`zoomLevels` 九档，`normalZoom = 3`），`⌘G` / `⌘⇧G` 在阅读模式步进查找。
 - **坑：菜单 accelerator 解析不了 `CmdOrCtrl+Plus`**（`mygo/internal/darwin` 只把单字符或具名键转成 keyEquivalent），所以放大改用 `CmdOrCtrl+=`。
 - 自动换行是应用级 `markdownNoWrap`，在 `documentView` 里写给源码与 Mixed 共用的 `d.source.SoftWrap`。Diff 用独立的 `DiffState.Wrap`（`TestMarkdownWrapAndDiffAreIndependent`）。
+- 源码、Mixed 和分栏编辑区使用 `ScrollEndViewportFraction = .5`，滚到底时最后一行停在视口中间附近。点击下方留白会把光标放到文末。分栏预览按源码实际内容的滚动范围同步。
 - 分栏滚动用 `splitScroll`，纯预览用 `scroll`，两者分开，避免切视图时串位。
 
 ## 文档语言与高亮

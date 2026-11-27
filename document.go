@@ -80,7 +80,7 @@ func readTextFile(path string) ([]byte, error) {
 
 func newEditor(text string) editor.State {
 	return editor.State{
-		Buffer: editor.NewBuffer(text), SoftWrap: true, NoScrollPastEnd: true,
+		Buffer: editor.NewBuffer(text), SoftWrap: true, ScrollEndViewportFraction: .5,
 		Font: sourceFont, LineHeight: sourceLineHeight,
 	}
 }

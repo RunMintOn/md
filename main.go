@@ -31,7 +31,6 @@ type tab struct {
 	width                   float32
 	scroll                  ui.ScrollState
 	splitScroll             ui.ScrollState
-	sourcePane              ui.Handle
 	sourceScroll            float64
 	mixed                   mixedPresentation
 	lastEdit                int
@@ -448,7 +447,7 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 					left, top = 0, previewTopInset
 				}
 				ui.Column(page.Key("source-body")).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Padding(top, right, 5, left).Children(func() {
-					edit := editor.View(page.Key("source"), &d.source).Fill().Label(label).Bind(&t.sourcePane)
+					edit := editor.View(page.Key("source"), &d.source).Fill().Label(label)
 					if live && len(t.mixed.images) > 0 {
 						edit.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
 							if from, to := d.source.VisibleLines(); from != first || to != last {
@@ -560,8 +559,9 @@ func splitPaper(c *ui.Context, t *tab, style *editorStyle, source, preview func(
 			y := d.source.ScrollY()
 			if y != t.sourceScroll {
 				total := d.source.LineTop(d.source.Buffer.LineCount())
-				h := t.sourcePane.Bounds(c).H
-				t.splitScroll.Y = t.splitScroll.MaxY * float32(y/max(1, total-float64(h)))
+				if extent := total - d.source.ViewportHeight(); extent > 0 {
+					t.splitScroll.Y = t.splitScroll.MaxY * float32(min(1, y/extent))
+				}
 				t.sourceScroll = y
 			}
 		}, func() {
