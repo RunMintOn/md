@@ -145,7 +145,7 @@ func (a *application) window() {
 	}
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: appName, Width: 1080, Height: 750, MinWidth: 520, MinHeight: 360,
-		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 18, Y: 15},
+		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 16, Y: 11},
 		StateKey: "editor", Content: ui.View(a.view),
 	})
 	setMoveToActiveSpace(a.win.NativeHandle())
@@ -320,11 +320,9 @@ func (a *application) view(c *ui.Context) {
 	window.Children(func() {
 		a.toolbar(c, t, style)
 		w, _ := c.Size()
+		a.tabRow(c, style, w)
 		margin := float32(paperMargin)
-		if t.doc != nil {
-			margin = min(14, max(8, w*.015))
-		}
-		ui.Column(c.Key(t)).Fill().MinHeight(0).Padding(2, margin, margin).Children(func() {
+		ui.Column(c.Key(t)).Fill().MinHeight(0).Padding(0, margin, margin).Children(func() {
 			if t.doc == nil {
 				a.diffView(c.Key(t), t.diff, style)
 				return
@@ -332,11 +330,8 @@ func (a *application) view(c *ui.Context) {
 			tc := c.Key(t)
 			ui.Row(tc.Key("workspace")).Fill().MinHeight(0).Children(func() {
 				w := w - 2*margin
-				if t.doc.isMarkdown() {
-					width := float32(30)
-					if a.outline {
-						width = outlineWidth(w)
-					}
+				if t.doc.isMarkdown() && a.outline {
+					width := outlineWidth(w)
 					gap := min(float32(12), w*.021)
 					a.outlineView(tc, t, width)
 					ui.Box(tc).Width(gap).Shrink(0)
@@ -434,12 +429,12 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 			})
 		}
 		source := func() {
-			label, title := "Text editor", "Text"
+			label := "Text editor"
 			if d.isMarkdown() {
-				label, title = "Markdown source", "Source"
+				label = "Markdown source"
 			}
 			if live {
-				label, title = "Live Markdown editor", "Mixed"
+				label = "Live Markdown editor"
 			}
 			page := c.Key("source-pane")
 			sheet := stylePaper(ui.Themed(page, &style.pageUI).Fill().MinWidth(0).MinHeight(0), style, d.source.Theme.Background)
@@ -447,17 +442,10 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 				sheet.NoShadow()
 			}
 			sheet.Children(func() {
-				paperHead(page, title, sourceWidth, func() {
-					a.paperStatistics(page, d, sourceWidth)
-					toolbarOption(page.Key("wrap"), "Wrap lines", "Wrap source lines", wrapIcon, true, !a.markdownNoWrap).Size(24, 24).
-						Role(ui.RoleToggleButton).OnClick(a.toggleMarkdownWrap)
-					findControl(page.Key("find"), "Find", searchIcon, false).
-						OnClick(func() { a.command(editor.Find) })
-				})
 				if d.source.ExternalFindBar && d.source.FindOpen() {
 					t.sourceFindBar(page, style, sourceWidth)
 				}
-				left, right, top := min(12, sourceWidth*.032), float32(4), float32(4)
+				left, right, top := sourceInset(sourceWidth), float32(4), float32(12)
 				if live {
 					left, right, top = 0, 0, previewTopInset
 				}
@@ -485,6 +473,7 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 						c.Invalidate()
 					}
 				})
+				a.statisticsBadge(page, d, sourceWidth)
 			})
 		}
 		preview := func() {
@@ -509,21 +498,6 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 				sheet.NoShadow()
 			}
 			sheet.Children(func() {
-				paperHead(page, "Preview", previewWidth, func() {
-					detail := fmt.Sprintf("%.0f%%", 100*zoomLevels[a.zoom+normalZoom])
-					if t.reading.splitFind.active {
-						detail = fmt.Sprintf("%d matches", t.reading.splitFind.count)
-						if t.reading.splitFind.count == 1 {
-							detail = "1 match"
-						}
-					}
-					ui.Text(page, detail).
-						FontSize(11).TextColor(style.pageUI.TextMuted)
-					if t.mode == previewMode {
-						findControl(page.Key("find"), "Find", searchIcon, false).
-							OnClick(func() { a.command(editor.Find) })
-					}
-				})
 				if t.isReading() && t.reading.find.open {
 					t.readingFindBar(page, style, previewWidth)
 				}
@@ -548,6 +522,9 @@ func (a *application) documentView(c *ui.Context, t *tab, style *editorStyle, wi
 				if f := &t.reading.splitFind; f.active && f.count != len(f.visible) {
 					f.count = len(f.visible)
 					c.Invalidate()
+				}
+				if !split {
+					a.statisticsBadge(page, d, previewWidth)
 				}
 			})
 		}

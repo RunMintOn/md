@@ -15,13 +15,19 @@ func TestCompactToolbarAndOverflowTabs(t *testing.T) {
 	view := ui.NewTester(a.view, 520, 360)
 	view.SetTitleBar(ui.TitleBar{Left: 70, Height: 36})
 	source, ok := view.Find("Markdown source")
-	if !ok || source.Y < 73 || source.Y > 90 {
-		t.Fatalf("the editor should start below the compact header and persistent tab strip: %+v", source)
+	if !ok || source.Y < 83 || source.Y > 90 {
+		t.Fatalf("the editor should start below the two rows: %+v", source)
 	}
-	for _, label := range []string{"Source", "Mixed", "Preview", "Split", "Wrap lines", "Find", "Save", "Open…", "New Markdown", "New Diff"} {
+	for _, label := range []string{"Source", "Mixed", "Preview", "Split", "Wrap lines", "Find", "Save", "Open…"} {
 		box, ok := view.Find(label)
-		if !ok || box.X < 70 || box.X+box.W > 520 || box.Y+box.H > source.Y {
-			t.Fatalf("%s is outside the toolbar: %+v", label, box)
+		if !ok || box.X < 70 || box.X+box.W > 520 || box.Y+box.H > 36 {
+			t.Fatalf("%s is outside the title row: %+v", label, box)
+		}
+	}
+	for _, label := range []string{"New Markdown", "New Diff"} {
+		box, ok := view.Find(label)
+		if !ok || box.X < 8 || box.X+box.W > 512 || box.Y < 36 || box.Y+box.H > 72 {
+			t.Fatalf("%s is outside the tab row: %+v", label, box)
 		}
 	}
 
@@ -46,23 +52,30 @@ func TestCompactToolbarAndOverflowTabs(t *testing.T) {
 		t.Fatal(err)
 	}
 	close, ok := view.Find("Close " + latest.name())
-	if a.active != latest || !ok || close.X < 0 || close.X+close.W > 402 {
+	newTab, _ := view.Find("New Markdown")
+	if a.active != latest || !ok || close.X < 0 || close.X+close.W > newTab.X {
 		t.Fatalf("the activated tab did not scroll into view: %+v", close)
 	}
 }
 
-func TestDirtyTabShowsCloseOnHover(t *testing.T) {
+func TestDirtyTabKeepsDotWhileHoveringClose(t *testing.T) {
 	a := &application{drawing: newDrawing()}
 	a.add(nil, "draft.md")
 	a.active.doc.source.Insert("draft")
 	view := ui.NewTester(a.view, 900, 520)
-	if _, ok := view.Find("Unsaved changes"); !ok {
+	dot, ok := view.Find("Unsaved changes")
+	if !ok {
 		t.Fatal("an idle dirty tab did not show its unsaved indicator")
 	}
 	box, _ := view.Find("Close draft.md")
 	view.Move(box.X+box.W/2, box.Y+box.H/2)
-	if _, ok := view.Find("Unsaved changes"); ok {
-		t.Fatal("the close control and dirty dot occupied the same slot")
+	view.Frame()
+	hovered, ok := view.Find("Unsaved changes")
+	if !ok || hovered != dot {
+		t.Fatal("hovering the close control hid the unsaved dot")
+	}
+	if box.X < dot.X+dot.W {
+		t.Fatalf("the close control overlaps the unsaved dot: close %+v, dot %+v", box, dot)
 	}
 }
 

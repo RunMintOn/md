@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func init() {
@@ -127,29 +128,67 @@ func (a *application) dogfood(dir string) error {
 	if !strings.Contains(string(saved), "**从开发入口编辑。**") {
 		return fmt.Errorf("the saved sample is missing the edit")
 	}
+	mygo.RunOnMain(func() {
+		a.toggleOutline()
+		a.update()
+	})
+	if _, err := a.win.CapturePage(); err != nil {
+		return err
+	}
+	fmt.Printf("outline at 07: %v\n", a.outline)
+	if err := shot("07-source-outline", a.win); err != nil {
+		return err
+	}
+	mygo.RunOnMain(func() {
+		a.win.SetSize(620, 700)
+		a.update()
+	})
+	if err := shot("08-narrow-outline", a.win); err != nil {
+		return err
+	}
+	var diffTab *tab
+	mygo.RunOnMain(func() {
+		a.win.SetSize(1080, 750)
+		a.toggleOutline()
+		diffTab = &tab{diff: &editor.DiffState{
+			Old: editor.NewBuffer("Workspace handoff\nDrafts stay local until confirmed.\nRelease: Tuesday\n"),
+			New: editor.NewBuffer("Workspace handoff\nDrafts stay local until reviewed.\nRelease: Thursday\n"),
+			Editable: true, Layout: editor.DiffSplit, Inline: editor.DiffInlineWordAlt, Wrap: true,
+		}}
+		a.tabs = append(a.tabs, diffTab)
+		a.selectTab(diffTab)
+	})
+	if err := shot("09-diff", a.win); err != nil {
+		return err
+	}
+	// Leave no draft behind, so quitting does not wait on a confirmation.
+	mygo.RunOnMain(func() {
+		diffTab.diff.Old.Set("")
+		diffTab.diff.New.Set("")
+	})
 	mygo.RunOnMain(a.showSettings)
-	if err := shot("07-settings-general", a.settingsWindow); err != nil {
+	if err := shot("10-settings-general", a.settingsWindow); err != nil {
 		return err
 	}
 	mygo.RunOnMain(func() {
 		a.settingsPage = editorPage
 		a.settingsWindow.Invalidate()
 	})
-	if err := shot("08-settings-editor", a.settingsWindow); err != nil {
+	if err := shot("11-settings-editor", a.settingsWindow); err != nil {
 		return err
 	}
 	mygo.RunOnMain(func() {
 		a.settingsPage = appearancePage
 		a.invalidateSettings()
 	})
-	if err := shot("09-settings-appearance", a.settingsWindow); err != nil {
+	if err := shot("12-settings-appearance", a.settingsWindow); err != nil {
 		return err
 	}
 	mygo.RunOnMain(func() {
 		a.settingsPage = defaultAppsPage
 		a.invalidateSettings()
 	})
-	if err := shot("10-settings-default-apps", a.settingsWindow); err != nil {
+	if err := shot("13-settings-default-apps", a.settingsWindow); err != nil {
 		return err
 	}
 	fmt.Printf("Screenshots and saved Markdown: %s\nSource Y: %.1f → %.1f; Preview Y: %.1f; caret: %d → %d\n", dir, sourceY, returnedY, previewY, head, returnedHead)

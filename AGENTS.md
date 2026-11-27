@@ -56,7 +56,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 ## 工作台（`workspace.go` / `toolbar.go` / `find.go` / `reading.go`）
 
-- 桌面顶行容纳窗口按钮、标签和视图切换。查找和换行在纸头，大纲开关在纸面左侧。视觉取值见 `docs/ui.md`。
+- 桌面顶两行各 36 点：第一行窗口按钮、大纲开关、视图切换、折行、查找、保存、打开，第二行标签与新建。文档纸没有纸头，统计是右下角浮标的角标。视觉取值见 `docs/ui.md`。
 - `tab.setMode` 是唯一视图入口，记录 `lastEdit`、阅读位置与选区以便预览往返。
 - 源码、Mixed、分栏共用一套源码查找；整页预览用 `readingState` 的 parser 索引，配 `Options.ObserveBlock` / `DecorateSpans` 定位与高亮，不切回源码。分栏把命中用 `DecorateSourceSpan` 映射到渲染文字。检索入口是 `find.go`。
 - 会话恢复写 `PathUserData/workspace.json`，记录已命名文档、标签顺序、视图、滚动、选区与缩放。偏好设置写 `PathUserData/settings.json`，两者都在 `PathUserData` 下。
@@ -75,4 +75,5 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 - 本轮按组件对齐的界面只过了离屏断言：大纲两态、分栏查找与预览命中、标签悬停/拖放/溢出、Diff 行数与折叠都未在真窗口走查。
 - 收尾时一次 `make test` 收到 `SIGTRAP`（故障线程 `JSC Heap Collector Thread`），后续七次复测全通过，原因未定。复现步骤见 `docs/paper-ui.md`「下次验证与安装」。
 - 公式在多行块、复杂 TeX（`\begin{align}` 等）未逐一验证。
-- Source / Mixed / Preview 统一这一轮只过了离屏断言与逐帧录制：光标滑行的真实手感、Mixed 内联展开在真实输入法下的表现、纸头统计在窄窗的收缩、圆角选区与行内代码底色的 Retina 观感都未在真窗口走查。这批改动已编进 `~/Applications/md.app`（2026-11-27 安装）。
+- Source / Mixed / Preview 统一这一轮只过了离屏断言与逐帧录制：光标滑行的真实手感、Mixed 内联展开在真实输入法下的表现、圆角选区与行内代码底色的 Retina 观感都未在真窗口走查。这批改动已编进 `~/Applications/md.app`（2026-11-27 安装）。
+- 两行顶栏与纸张改版（同一天）过了 `make dogfood` 的深色真窗口：两行 36+36、纸 8 点内缩与 9 点圆角、右下角统计角标、大纲 168 列、620 宽窄窗。未走查：浅色外观真窗口、真指针悬停与标签拖放、角标悬停提示、520 点最小宽度下的挤压、角标下沿点击是否会落在角标上而不是正文。

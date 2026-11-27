@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-var moreFindIcon = lineIcon(`<circle cx="5" cy="12" r=".8"/><circle cx="12" cy="12" r=".8"/><circle cx="19" cy="12" r=".8"/>`)
+var moreFindIcon = lineIcon(`<circle cx="3.6" cy="8" r=".7"/><circle cx="8" cy="8" r=".7"/><circle cx="12.4" cy="8" r=".7"/>`)
 
 func findPanel(c *ui.Context, width float32, children func()) {
 	ui.Column(c.Key("find")).FillWidth().Shrink(0).Gap(4).Padding(0, min(18, max(0, width-80)*.1), 8).Children(children)

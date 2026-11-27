@@ -200,20 +200,43 @@ func TestCaretGlidesOnPointerPress(t *testing.T) {
 	}
 }
 
-func TestStatisticsDoNotTakeHeightFromSource(t *testing.T) {
+func TestStatisticsBadgeFloatsInPaperCorner(t *testing.T) {
 	a := &application{drawing: newDrawing()}
 	a.add([]byte(strings.Repeat("正文 and text.\n", 60)), "notes.md")
 	view := ui.NewTester(a.view, 870, 500)
 	body, _ := view.Find("Markdown source")
-	stats, ok := view.Find("Document statistics")
-	if !ok || stats.Y+stats.H > body.Y || stats.W >= body.W/2 {
-		t.Fatalf("statistics should fit in the paper head: %+v, editor %+v", stats, body)
+	badge, ok := view.Find("Document statistics")
+	if !ok {
+		t.Fatal("statistics badge is missing")
+	}
+	// The badge hangs in the paper's bottom right corner, below the text column.
+	if badge.Y < body.Y+body.H-32 || badge.Y+badge.H > body.Y+body.H+8 ||
+		badge.X < body.X+body.W/2 || badge.X+badge.W > body.X+body.W+8 {
+		t.Fatalf("statistics should sit in the paper corner: badge %+v, editor %+v", badge, body)
 	}
 	a.prefs.HideStats = true
 	view.Frame()
 	without, _ := view.Find("Markdown source")
 	if body != without {
 		t.Fatalf("hiding statistics changed the editor's viewport: %+v → %+v", body, without)
+	}
+	if _, ok := view.Find("Document statistics"); ok {
+		t.Fatal("statistics stayed visible after being hidden")
+	}
+}
+
+func TestStatisticsBadgeHidesInNarrowWindow(t *testing.T) {
+	a := &application{drawing: newDrawing()}
+	a.add([]byte(strings.Repeat("正文 and text.\n", 20)), "notes.md")
+	wide := ui.NewTester(a.view, 900, 500)
+	wide.Frame()
+	if _, ok := wide.Find("Document statistics"); !ok {
+		t.Fatal("statistics are missing in a wide window")
+	}
+	narrow := ui.NewTester(a.view, 700, 500)
+	narrow.Frame()
+	if _, ok := narrow.Find("Document statistics"); ok {
+		t.Fatal("statistics should give their room up first in a narrow window")
 	}
 }
 

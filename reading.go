@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	upIcon   = lineIcon(`<path d="m6 15 6-6 6 6"/>`)
+	upIcon   = lineIcon(`<path d="m5.4 9.6 2.6-2.6 2.6 2.6"/>`)
 	downIcon = chevronIcon
 )
 
@@ -248,10 +248,6 @@ func (t *tab) closeReadingFind() {
 	t.reading.find.focus = false
 }
 
-func outlineWidth(window float32) float32 { return min(218, max(116, window*.205)) }
-
-var outlineChevron = lineIcon(`<path d="m11 7-5 5 5 5m7-10-5 5 5 5"/>`)
-
 func (t *tab) updatePreviewOutline(c *ui.Context) {
 	r := &t.reading
 	if r.previewSection != r.previewActive || r.alignY != nil {
@@ -304,49 +300,27 @@ func (t *tab) jumpToHeading(h heading) {
 
 func (a *application) outlineView(c *ui.Context, t *tab, width float32) {
 	theme := c.Theme()
-	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Padding(1, 0, 0, 0).
+	t.readingIndex()
+	headings := t.reading.headings
+	active := t.activeHeading()
+	top := 6
+	for _, h := range headings {
+		top = min(top, h.level)
+	}
+	ui.Column(c.Key("outline-panel")).Width(width).Shrink(0).FillHeight().Padding(9, 6, 9, 6).
 		Children(func() {
-			ui.Row(c.Key("outline-head")).Height(paperHeadHeight).Shrink(0).AlignItems(ui.Center).Children(func() {
-				tip := "Expand outline"
-				if a.outline {
-					tip = "Collapse outline"
-				}
-				btn := quietButton(c.Key("outline"), "Outline", false).Size(28, 28).Tooltip(tip).KeepFocus().
-					Role(ui.RoleToggleButton).Expanded(a.outline).Checked(a.outline)
-				btn.Children(func() {
-					icon := ui.Icon(c, outlineChevron).Size(17, 17)
-					if !a.outline {
-						icon.Rotate(180)
-					}
-				})
-				btn.OnClick(a.toggleOutline)
-			})
-			if !a.outline {
-				return
-			}
-			t.readingIndex()
-			headings := t.reading.headings
-			active := t.activeHeading()
-			top := 6
-			for _, h := range headings {
-				top = min(top, h.level)
-			}
 			ui.Scroll(c).Fill().Children(func() {
-				ui.Column(c).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Gap(1).Children(func() {
 					for _, h := range headings {
-						indent := 8 + min(float32(h.level-top)*12, max(0, width-88))
+						indent := 6 + min(float32(h.level-top)*12, max(0, width-88))
 						item := quietButton(c.Key(h.offset), h.label, false).FillWidth().MinWidth(0).
-							Height(28).Justify(ui.Start).Padding(0, 6, 0, indent).KeepFocus()
+							Height(28).Radius(6).Justify(ui.Start).Padding(0, 6, 0, indent).KeepFocus()
 						weight := 400
 						if h.offset == active {
 							weight = 600
-							item.Current(ui.CurrentLocation).Background(theme.Accent.Alpha(.11)).TextColor(theme.Text)
+							item.Current(ui.CurrentLocation).Background(theme.Text.Alpha(.07)).TextColor(theme.Text)
 						}
 						item.Children(func() {
-							if h.offset == active {
-								ui.Box(c.Key("current-section")).Absolute().Left(1).Top(6).Bottom(6).Width(2).
-									Radius(1).Background(theme.Focus).PassThrough()
-							}
 							ui.Text(c, h.label).FontSize(13).FontWeight(weight).MinWidth(0).SingleLine()
 						})
 						item.OnClick(func() {

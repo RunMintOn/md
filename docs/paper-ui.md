@@ -53,7 +53,7 @@ go test -modfile=.build/editor.mod -overlay=.build/paper-audit/overlay.json -run
 
 ## 配色与构图
 
-文档纸离窗口左右和底边 8–14 点，Diff 为 20 点。纸头高 34 点，纸头横向间距上限 24 点。每张纸有自己的圆角和投在桌面上的阴影。Mixed 和 Preview 共用较亮一档的纸色，以及同一套系统字体标题比例。标题不用衬线、正文行高从 1.8 收到 1.58：三种视图切换时字号与视觉重心不再互相跳变。
+文档纸与 Diff 纸都离窗口左右和底边 8 点，圆角 9 点，描边 1 点（白 6%），阴影只在纸外 3 点内。文档纸没有纸头：正文从纸顶下方 12 点（Mixed 与 Preview 14 点）起排，纸顶紧接第二行。Diff 纸头高 34 点，内距上限 24 点。Mixed 和 Preview 共用较亮一档的纸色，以及同一套系统字体标题比例。标题不用衬线、正文行高从 1.8 收到 1.58：三种视图切换时字号与视觉重心不再互相跳变。
 
 | 角色 | 浅纸 | 暗纸 |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ go test -modfile=.build/editor.mod -overlay=.build/paper-audit/overlay.json -run
 
 ## 源码统计
 
-默认显示在 Source 和 Mixed 的纸头右侧，分栏只在左侧编辑纸显示。有选区时汇总选中文字。宽度不足时先收起字符数，再收起估算。完整结果可从提示查看。估算以 `≈` 标识。
+Source / Mixed / Preview / 分栏左纸的统计是纸内右下角的角标（高 26，只左上圆角，上/左各一条 6% 细线，字 10.5 点），不占正文高度。窗口窄于 760 点或纸窄于 230 点时隐藏。有选区时汇总选中文字。宽度不足时先退成 `≈ tokens`，再整个收起。完整结果可从提示查看。估算以 `≈` 标识。
 
 默认「Mixed」按每个汉字 1.4 token、其余每四个字符 1 token 计算。「Chinese prose」将汉字系数调为 1.5，「Code」将其余字符的系数调为每 3.5 个字符 1 token。自定义值表示每字符 token 数。统计只在本机计算。
 
@@ -81,6 +81,8 @@ go test -modfile=.build/editor.mod -overlay=.build/paper-audit/overlay.json -run
 「Restore previous app」恢复最近一次成功单项修改，记录跨重启保留。原应用消失或系统关联已另行变更时，恢复按钮说明原因。macOS 可能对每一项变更请求系统确认。
 
 ## 验收与安装
+
+两行顶栏与纸张改版（2026-11-27）的真窗口走查用 `make dogfood`，产物在 `.build/dogfood.<随机>/`：`01-06` 跑同一套预览往返断言，`07-source-outline` 是大纲展开（168 列、当前项白 7% 圆角块），`08-narrow-outline` 是 620 点宽的窄窗（视图图标化、统计角标隐藏），`09-diff` 是 Diff 两张纸同吃 8 点边距。已看过：两行 36+36 与交通灯不重叠、纸 8 点与 9 点圆角在深色桌上的观感、6% 描边可见、角标不压正文、纸顶紧接第二行。未走查：浅色外观的真窗口、真指针下的悬停与标签拖放、角标悬停提示、520 点最小宽度下两行的挤压。
 
 Source / Mixed / Preview 统一这一轮的修前修后对照在 `.build/workspace-review/`：`*-before-after.png`（左旧右新）、`caret.mp4`（36 帧、60 fps 逐帧录制的光标滑行）、`frames/`（逐帧 PNG）、`md.app`（已签名测试包）。修前基线由 `git archive HEAD | tar -x` 到临时目录后用同一 probe 生成，probe 与 overlay 也在该目录。这些是临时产物，`make test` 不会重建，清理 `.build/` 前先另存。
 

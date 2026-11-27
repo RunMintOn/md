@@ -111,8 +111,13 @@ func groupedNumber(n int) string {
 	return b.String()
 }
 
-func (a *application) paperStatistics(c *ui.Context, d *document, width float32) {
+// statisticsBadge floats in the bottom right corner of a paper, so the counts
+// cost the text column no height.
+func (a *application) statisticsBadge(c *ui.Context, d *document, width float32) {
 	if a.prefs.HideStats || d.source.Buffer.Len() == 0 || width < 230 {
+		return
+	}
+	if w, _ := c.Size(); w < 760 {
 		return
 	}
 	n, selected := d.statistics()
@@ -126,10 +131,9 @@ func (a *application) paperStatistics(c *ui.Context, d *document, width float32)
 	if selected {
 		label = fmt.Sprintf("%s selected  ·  ≈%s tokens", chars, tokens)
 	}
-	budget := width - 162 // Leave the title, padding, Wrap, and Find their room.
 	fits := func(text string) bool {
-		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: 11})
-		return w <= budget
+		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: 10.5})
+		return w <= width-40
 	}
 	if !fits(label) {
 		label = "≈" + tokens + " tokens"
@@ -137,6 +141,12 @@ func (a *application) paperStatistics(c *ui.Context, d *document, width float32)
 			return
 		}
 	}
-	ui.Text(c.Key("statistics"), label).Label("Document statistics").Shrink(0).Margin(0, 8, 0, 0).
-		FontSize(11).FontFeatures("tnum").TextColor(c.Theme().TextMuted).SingleLine().Tooltip(summary).Description(summary)
+	theme := c.Theme()
+	ui.Row(c.Key("statistics")).Absolute().Right(0).Bottom(0).Height(26).Shrink(0).
+		Radius(10, 0, paperRadius, 0).Padding(0, 10, 0, 12).AlignItems(ui.Center).
+		Background(theme.Background.Mix(theme.Text, .02)).
+		BorderWidth(1, 0, 0, 1).BorderColor(theme.Text.Alpha(.06)).
+		Label("Document statistics").Description(summary).Tooltip(summary).Children(func() {
+		ui.Text(c, label).FontSize(10.5).FontFeatures("tnum").TextColor(theme.TextMuted).SingleLine()
+	})
 }

@@ -72,23 +72,29 @@ func TestReadingShortcutsAndOutline(t *testing.T) {
 	}
 }
 
-func TestOutlineToggleStaysInPlace(t *testing.T) {
+func TestOutlineToggleKeepsPaperEdges(t *testing.T) {
 	a := &application{drawing: newDrawing()}
 	a.add([]byte("# Introduction\n\n## Details\n"), "outline.md")
 	a.active.setMode(splitMode)
 	view := ui.NewTester(a.view, 1440, 900)
 	toggle, ok := view.Find("Outline")
 	closed, _ := view.Find("Markdown source")
-	if !ok || toggle.X > 40 || toggle.Y < 44 {
-		t.Fatalf("collapsed outline toggle is outside the left rail: %+v", toggle)
+	if !ok || toggle.Y+toggle.H > 36 || toggle.X < 70 {
+		t.Fatalf("the outline toggle should sit in the title row: %+v", toggle)
+	}
+	left, _ := splitWidths(1440-2*paperMargin, a.active.width)
+	if want := paperMargin + 1 + sourceInset(left); closed.X != want {
+		t.Fatalf("the paper should sit %d pt from the window edge, editor at %.0f, want %.0f",
+			paperMargin, closed.X, want)
 	}
 	if err := view.Click("Outline"); err != nil {
 		t.Fatal(err)
 	}
-	openToggle, _ := view.Find("Outline")
 	opened, _ := view.Find("Markdown source")
-	if !a.outline || openToggle != toggle || opened.X-closed.X < 150 {
-		t.Fatalf("the outline did not expand in place: %+v → %+v", closed, opened)
+	moved, _ := view.Find("Outline")
+	gap := min(float32(12), (1440-2*paperMargin)*.021)
+	if !a.outline || moved != toggle || opened.X-closed.X != outlineWidth(1440-2*paperMargin)+gap {
+		t.Fatalf("the outline did not open the %0.f pt column in place: %+v → %+v", outlineWidth(1440-2*paperMargin), closed, opened)
 	}
 	if err := view.Click("Outline"); err != nil {
 		t.Fatal(err)
@@ -174,8 +180,8 @@ func TestSplitFindLeavesRoomForTextAndTracksSourceMatches(t *testing.T) {
 	view.Type("target")
 	view.Frame()
 	after, _ := view.Find("Markdown source")
-	if after.Y-before.Y < 30 || !view.HasText("1 / 4") || !view.HasText("3 matches") {
-		t.Fatalf("find should occupy a row and include the link destination: %v", view.Texts())
+	if after.Y-before.Y < 30 || !view.HasText("1 / 4") || doc.reading.splitFind.count != 3 {
+		t.Fatalf("find should occupy a row and mark only the rendered matches: count=%d", doc.reading.splitFind.count)
 	}
 	if value := view.Focused("Find in document"); !value {
 		t.Fatal("the query field did not take focus")

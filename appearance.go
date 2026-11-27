@@ -7,12 +7,13 @@ import (
 )
 
 const (
-	titleHeight      = 44
+	titleRowHeight   = 36
+	tabRowHeight     = 36
 	controlRadius    = 7
-	paperRadius      = 13
-	paperMargin      = 20
+	paperRadius      = 9
+	paperMargin      = 8
 	paperGap         = 18
-	paperHeadHeight  = 34
+	paperHeadHeight  = 34 // Diff papers only
 	previewMeasure   = 680
 	previewTopInset  = 14
 	sourceLineHeight = 1.57
@@ -39,7 +40,7 @@ type paperStyleKey struct {
 type editorStyle struct {
 	ui, pageUI, splitUI            ui.Theme
 	deskTop, deskBottom, shadow    ui.Color
-	paper, divider                 ui.Color
+	paper, paperEdge, divider      ui.Color
 	source, htmlSource, liveSource editor.Theme
 	reading                        [3][len(zoomLevels)]markdown.Theme
 }
@@ -145,6 +146,7 @@ func newEditorStyle(dark, brightPaper bool, color themeColor) *editorStyle {
 		s.htmlSource.Tokens[editor.TokenMeta] = editor.TokenStyle{Color: ui.Hex("#6a9956"), Italic: true}
 		s.htmlSource.Tokens[editor.TokenComment] = s.htmlSource.Tokens[editor.TokenMeta]
 	}
+	s.paperEdge = s.ui.Text.Alpha(.06)
 	s.liveSource = s.source
 	s.liveSource.Background = s.paper
 	for _, k := range []editor.TokenKind{editor.TokenHeading, editor.TokenStrong, editor.TokenEmphasis} {
@@ -219,6 +221,11 @@ func previewInset(width float32) float32 {
 	return min(30, max(14, width*.045))
 }
 
+// sourceInset is the room the body keeps from the paper's left edge.
+func sourceInset(width float32) float32 { return min(12, width*.032) }
+
+func outlineWidth(window float32) float32 { return min(168, max(120, window*.205)) }
+
 func desktop(c *ui.Context, style *editorStyle) ui.Element {
 	return ui.Column(c).Fill().Background(style.ui.Background).
 		RadialGradient(ui.RadialGradient{
@@ -234,12 +241,10 @@ func paperSheet(c *ui.Context, style *editorStyle, color ui.Color) ui.Element {
 }
 
 func stylePaper(e ui.Element, style *editorStyle, color ui.Color) ui.Element {
-	return e.Background(color).Radius(paperRadius).Clip().
-		Shadow(0, 1, 3, 0, style.shadow.Alpha(.15)).
-		Shadow(0, 12, 26, -9, style.shadow.Alpha(.32))
+	return e.Background(color).Radius(paperRadius).Clip().Border(1, style.paperEdge).
+		Shadow(0, 1, 3, 0, style.shadow.Alpha(.22))
 }
 
 func paintPaperShadow(p *ui.Painter, r ui.Rect, shadow ui.Color) {
-	p.Shadow(r, paperRadius, 0, 1, 3, 0, shadow.Alpha(.15))
-	p.Shadow(r, paperRadius, 0, 12, 26, -9, shadow.Alpha(.32))
+	p.Shadow(r, paperRadius, 0, 1, 3, 0, shadow.Alpha(.22))
 }

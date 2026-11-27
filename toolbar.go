@@ -9,26 +9,26 @@ import (
 )
 
 var (
-	sourceIcon  = lineIcon(`<path d="M8 7H5v10h3m8-10h3v10h-3M14 5l-4 14"/>`)
-	mixedIcon   = lineIcon(`<path d="M4 6h12M4 11h9m-9 5h4m3 4 1-3 5.5-5.5 2 2L14 19z"/>`)
-	previewIcon = lineIcon(`<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8m-8 4h8m-8 3h5"/>`)
-	splitIcon   = lineIcon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>`)
-	unifiedIcon = lineIcon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h18"/>`)
-	chevronIcon = lineIcon(`<path d="m6 9 6 6 6-6"/>`)
-	searchIcon  = lineIcon(`<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>`)
-	openIcon    = lineIcon(`<path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5m-2.5-2.5h5"/>`)
-	saveIcon    = lineIcon(`<path d="M5 4h12l3 3v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M8 4v6h8V4m1 16v-6H7v6"/>`)
-	plusIcon    = lineIcon(`<path d="M5 12h14M12 5v14"/>`)
-	closeIcon   = lineIcon(`<path d="m6 6 12 12M18 6 6 18"/>`)
-	diffIcon    = lineIcon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h3m4 0h4m-2-2v4"/>`)
-	wrapIcon    = lineIcon(`<path d="M4 6h16M4 11h12a3 3 0 1 1 0 6h-5m2.5-2.5L11 17l2.5 2.5M4 17h3"/>`)
-	foldIcon    = lineIcon(`<path d="M5 5h14M5 19h14m-10-9 3 3 3-3"/>`)
+	sourceIcon  = lineIcon(`<path d="M5.4 4.4H3.4v7.2h2M10.6 4.4h2v7.2h-2M9.5 3.4 6.5 12.6"/>`)
+	mixedIcon   = lineIcon(`<path d="M2.8 4.2h10.4M2.8 7.6h6.4M2.8 11h3.4"/><path d="m10 12.6.4-1.8 2.4-2.4 1.4 1.4-2.4 2.4z"/>`)
+	previewIcon = lineIcon(`<rect x="2.6" y="3.4" width="10.8" height="9.2" rx="1.6"/><path d="M5 6.4h6M5 8.8h6M5 11.2h3.4"/>`)
+	splitIcon   = lineIcon(`<rect x="2.4" y="3.6" width="11.2" height="8.8" rx="1.6"/><path d="M8 3.6v8.8"/>`)
+	unifiedIcon = lineIcon(`<rect x="2.4" y="3.6" width="11.2" height="8.8" rx="1.6"/><path d="M2.4 8h11.2"/>`)
+	outlineIcon = lineIcon(`<rect x="2.4" y="3.4" width="11.2" height="9.2" rx="1.8"/><path d="M6.4 3.4v9.2"/><path d="M3.6 6.2h1.6M3.6 8.6h1.6"/>`)
+	chevronIcon = lineIcon(`<path d="m5.4 6.6 2.6 2.6 2.6-2.6"/>`)
+	searchIcon  = lineIcon(`<circle cx="7.1" cy="7.1" r="4.1"/><path d="m10.2 10.2 2.9 2.9"/>`)
+	openIcon    = lineIcon(`<path d="M2.4 4.4h4.1l1.3 1.5h5.8v6.2H2.4z"/>`)
+	saveIcon    = lineIcon(`<path d="M3.2 3.2h6.4l3.2 3.2v6.4H3.2z"/><path d="M5.8 3.2v3h4v-3"/><path d="M5.6 12.4V9.4h4.8v3"/>`)
+	plusIcon    = lineIcon(`<path d="M3.5 8h9M8 3.5v9"/>`)
+	closeIcon   = lineIcon(`<path d="m4.8 4.8 6.4 6.4M11.2 4.8 4.8 11.2"/>`)
+	diffIcon    = lineIcon(`<rect x="2.4" y="4" width="11.2" height="8" rx="1.6"/><path d="M5 8h1.6m2.2 0h2.8m-1.4-1.4v2.8"/>`)
+	docIcon     = lineIcon(`<path d="M4 2.6h4.6L11.4 5.4v8H4z"/><path d="M8.6 2.6v2.8h2.8"/>`)
+	wrapIcon    = lineIcon(`<path d="M3 4.5h10M3 8h7a2.25 2.25 0 0 1 0 4.5H7.4"/><path d="m8.6 11.1-1.5 1.4 1.5 1.4"/>`)
+	foldIcon    = lineIcon(`<path d="M3 4h10M3 12h10M6.2 7 8 8.8 9.8 7"/>`)
 )
 
-const toolbarGap = 6
-
 func lineIcon(shapes string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` + shapes + `</svg>`))
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">` + shapes + `</svg>`))
 }
 
 var markdownModes = [...]struct {
@@ -41,7 +41,7 @@ var markdownModes = [...]struct {
 func quietButton(c *ui.Context, label string, disabled bool) ui.Element {
 	theme := c.Theme()
 	b := ui.ButtonBase(c).Role(ui.RoleButton).Label(label).Disabled(disabled).
-		Radius(controlRadius).Height(30).TextColor(theme.TextMuted)
+		Radius(controlRadius).Height(28).TextColor(theme.TextMuted)
 	switch {
 	case disabled:
 		b.TextColor(theme.TextMuted.Alpha(.55))
@@ -53,18 +53,23 @@ func quietButton(c *ui.Context, label string, disabled bool) ui.Element {
 	return b
 }
 
-func toolButton(c *ui.Context, label string, icon *ui.SVG, disabled bool) ui.Element {
-	b := quietButton(c, label, disabled).Width(34).Tooltip(label)
+func iconButton(c *ui.Context, label, tip string, icon *ui.SVG, disabled bool) ui.Element {
+	b := quietButton(c, label, disabled).Size(28, 28).Tooltip(tip)
 	b.Children(func() {
-		ui.Icon(c, icon).Size(19, 19)
+		ui.Icon(c, icon).Size(16, 16)
 	})
 	return b
+}
+
+// toolbarRule separates the groups of the title row.
+func toolbarRule(c *ui.Context) {
+	ui.Box(c).Width(1).Height(16).Shrink(0).Margin(0, 8).Background(c.Theme().Text.Alpha(.14))
 }
 
 func toolbarOption(c *ui.Context, label, tip string, icon *ui.SVG, compact, selected bool) ui.Element {
 	btn := quietButton(c, label, false).Height(26).Gap(4).Checked(selected).Tooltip(tip)
 	if selected {
-		btn.Background(c.Theme().SurfacePressed).TextColor(c.Theme().Text)
+		btn.TextColor(c.Theme().Text)
 	}
 	if compact {
 		btn.Width(28)
@@ -80,26 +85,24 @@ func toolbarOption(c *ui.Context, label, tip string, icon *ui.SVG, compact, sele
 	return btn
 }
 
+// titleRow holds the window controls, the outline toggle, the view switch and
+// the document-wide actions. The tab row below holds the tabs.
 func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 	bar := c.TitleBar()
 	w, _ := c.Size()
 	compact := w < 760
-	left, right := bar.Left+min(18, w*.023), bar.Right+paperMargin
-	ui.Row(c.Key("toolbar")).FillWidth().Height(max(titleHeight, bar.Height)).Shrink(0).
-		AlignItems(ui.Center).Gap(4).Padding(0, right, 0, left).
-		DragWindow().Children(func() {
-		// Leave room for Open, Save/Find, and the gaps around the tab group.
-		reserve := float32(68)
-		if t.doc == nil {
-			reserve += optionWidth(c, "Split", compact) + optionWidth(c, "Unified", compact) + 72
-		} else if t.doc.isMarkdown() {
-			for _, mode := range markdownModes {
-				reserve += optionWidth(c, mode.label, compact)
-			}
-		}
-		a.tabStrip(c, style, w-left-right-reserve, compact)
+	markdown := t.doc != nil && t.doc.isMarkdown()
+	ui.Row(c.Key("title-row")).FillWidth().Height(max(titleRowHeight, bar.Height)).Shrink(0).
+		AlignItems(ui.Center).Gap(4).Padding(0, paperMargin, 0, bar.Left+2).DragWindow().Children(func() {
 		ui.Box(c).Grow(1).MinWidth(0)
-		if t.doc != nil && t.doc.isMarkdown() {
+		if markdown {
+			tip := "Show outline"
+			if a.outline {
+				tip = "Hide outline"
+			}
+			iconButton(c.Key("outline"), "Outline", tip, outlineIcon, false).
+				Role(ui.RoleToggleButton).Expanded(a.outline).Checked(a.outline).OnClick(a.toggleOutline)
+			toolbarRule(c)
 			ui.Row(c.Key("modes")).Role(ui.RoleRadioGroup).Label("Markdown view").
 				AlignItems(ui.Center).Shrink(0).Gap(2).Children(func() {
 				for i, option := range markdownModes {
@@ -110,19 +113,34 @@ func (a *application) toolbar(c *ui.Context, t *tab, style *editorStyle) {
 		}
 		if t.doc == nil {
 			a.diffToolbar(c, t.diff, compact)
-			toolButton(c.Key("find"), "Find", searchIcon, false).Width(28).Height(28).
-				OnClick(func() { a.command(editor.Find) })
-		} else {
-			toolButton(c.Key("save"), "Save", saveIcon, a.busy).Width(28).Height(28).
-				OnClick(func() { a.requestSave(t, false) })
+		} else if t.mode != previewMode {
+			toolbarOption(c.Key("wrap"), "Wrap lines", "Wrap source lines", wrapIcon, true, !a.markdownNoWrap).
+				Role(ui.RoleToggleButton).OnClick(a.toggleMarkdownWrap)
 		}
-		toolButton(c.Key("open"), "Open…", openIcon, a.busy).Width(28).Height(28).OnClick(a.pick)
+		iconButton(c.Key("find"), "Find", "Find (⌘F)", searchIcon, false).OnClick(func() { a.command(editor.Find) })
+		toolbarRule(c)
+		if t.doc != nil {
+			iconButton(c.Key("save"), "Save", "Save (⌘S)", saveIcon, a.busy).OnClick(func() { a.requestSave(t, false) })
+		}
+		iconButton(c.Key("open"), "Open…", "Open… (⌘O)", openIcon, a.busy).OnClick(a.pick)
+	})
+}
+
+// tabRow holds the tabs, the free drag room and the two creation actions.
+func (a *application) tabRow(c *ui.Context, style *editorStyle, width float32) {
+	compact := width < 760
+	ui.Row(c.Key("tab-row")).FillWidth().Height(tabRowHeight).Shrink(0).AlignItems(ui.Center).
+		Gap(4).Padding(0, paperMargin, 0, paperMargin).DragWindow().Children(func() {
+		a.tabStrip(c, style, width-2*paperMargin-64, compact)
+		ui.Box(c).Grow(1).MinWidth(0)
+		iconButton(c.Key("new"), "New Markdown", "New Markdown (⌘T)", plusIcon, false).OnClick(func() { a.add(nil, "") })
+		iconButton(c.Key("diff"), "New Diff", "New Diff (⌘⇧T)", diffIcon, false).OnClick(a.newDiff)
 	})
 }
 
 func viewOption(c *ui.Context, label, tip string, icon *ui.SVG, compact, active bool) ui.Element {
 	btn := quietButton(c, label, false).Role(ui.RoleRadio).Checked(active).Tooltip(tip).
-		Height(30).Width(optionWidth(c, label, compact)).Shrink(0).Justify(ui.Center)
+		Height(28).Width(optionWidth(c, label, compact)).Shrink(0).Justify(ui.Center)
 	if active {
 		btn.TextColor(c.Theme().Text)
 	}
@@ -137,7 +155,7 @@ func viewOption(c *ui.Context, label, tip string, icon *ui.SVG, compact, active 
 			ui.Text(c, label).FontSize(12).FontWeight(weight)
 		}
 		if active {
-			ui.Box(c).Absolute().Left(7).Right(7).Bottom(3).Height(1).Background(c.Theme().Text)
+			ui.Box(c).Absolute().Left(7).Right(7).Bottom(2).Height(1).Background(c.Theme().Text)
 		}
 	})
 	return btn
@@ -170,14 +188,11 @@ func draftDot(c *ui.Context, ink ui.Color) {
 }
 
 func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, compact bool) {
-	actions := float32(65)
-	if !compact {
-		actions = 92
-	}
+	const overflowButton = 40
 	widths := make([]float32, len(a.tabs))
 	for i, t := range a.tabs {
 		text, _ := c.MeasureText(0, ui.Span{Text: t.name(), Size: 12, Weight: 600})
-		widths[i] = text + 36
+		widths[i] = text + 48
 	}
 	measure := func(maxWidth float32) float32 {
 		used := float32(6 + max(0, len(widths)-1)*4)
@@ -187,13 +202,13 @@ func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, 
 		}
 		return used
 	}
-	used := measure(min(214, max(62, room-actions-6)))
-	overflow := len(a.tabs) > 1 && used > room-actions
+	used := measure(min(214, max(62, room-6)))
+	overflow := len(a.tabs) > 1 && used > room
 	if overflow {
-		actions += 40
-		used = measure(min(214, max(62, room-actions-6)))
+		room -= overflowButton
+		used = measure(min(214, max(62, room-6)))
 	}
-	viewport := min(used, max(68, room-actions))
+	viewport := min(used, max(68, room))
 	ui.Row(c.Key("tab-strip")).Shrink(0).Height(34).AlignItems(ui.Center).Gap(3).Children(func() {
 		ui.ScrollHorizontal(c.Key("tabs")).Width(viewport).FillHeight().TrackScroll(&a.tabScroll).Children(func() {
 			ui.Row(c).Role(ui.RoleTabList).FillHeight().Padding(2, 3).AlignItems(ui.Center).Gap(4).Children(func() {
@@ -238,33 +253,22 @@ func (a *application) tabStrip(c *ui.Context, style *editorStyle, room float32, 
 					}
 				})
 		}
-		ui.Row(c).Shrink(0).Gap(2).AlignItems(ui.Center).Padding(0, 4, 0, 0).Children(func() {
-			toolButton(c.Key("new"), "New Markdown", plusIcon, false).Width(27).Height(28).
-				Tooltip("New Markdown (⌘T)").OnClick(func() { a.add(nil, "") })
-			diff := quietButton(c.Key("diff"), "New Diff", false).Padding(0, 7).Gap(5).
-				Height(28).
-				Tooltip("New Diff (⌘⇧T)")
-			diff.Children(func() {
-				ui.Icon(c, diffIcon).Size(15, 15)
-				if !compact {
-					ui.Text(c, "Diff").FontSize(12)
-				}
-			})
-			diff.OnClick(a.newDiff)
-		})
 	})
 }
 
 func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width float32) (ui.Element, *tab, bool) {
 	active, dirty := t == a.active, t.dirty()
+	theme := c.Theme()
 	region := ui.Row(c).AlignItems(ui.Center).Width(width).Shrink(0).
-		Height(26).Padding(0, 2, 0, 0).Radius(controlRadius)
+		Height(26).Padding(0, 3, 0, 4).Radius(controlRadius)
 	px, _, hovered := region.PointerPosition()
-	if active {
-		region.Background(style.ui.Surface).
-			Shadow(0, 1, 3, 0, style.shadow.Alpha(.19))
-	} else if hovered {
-		region.Background(style.ui.Surface.Alpha(.65))
+	switch {
+	case active:
+		region.Background(theme.Text.Alpha(.075))
+	case hovered:
+		region.Background(theme.Text.Alpha(.05))
+	default:
+		region.Background(theme.Text.Alpha(.028))
 	}
 	after := px >= width/2
 	dragging, over := ui.DragOver[*tab](region)
@@ -275,15 +279,17 @@ func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width
 			label += ", unsaved changes"
 		}
 		selectTab := quietButton(c.Key("select"), label, false).Role(ui.RoleTab).Checked(active).Tooltip(t.name()).
-			Height(26).MinWidth(0).Grow(1).Padding(0, 3, 0, 10).Drag(t)
+			Height(26).MinWidth(0).Grow(1).Gap(6).Padding(0, 0, 0, 2).Drag(t)
 		if selectTab.Dragging() {
-			selectTab.Background(style.ui.Surface).Shadow(0, 3, 8, 0, style.shadow.Alpha(.35))
+			selectTab.Background(theme.Text.Alpha(.075))
 		}
-		ink, weight := style.ui.TextMuted, 450
+		ink, weight := theme.TextMuted, 450
+		iconInk := theme.TextMuted.Alpha(.8)
 		if active {
-			ink, weight = style.ui.Text, 600
+			ink, weight, iconInk = theme.Text, 600, theme.Text.Alpha(.8)
 		}
 		selectTab.Children(func() {
+			ui.Icon(c, docIcon).Size(12, 12).TextColor(iconInk)
 			ui.Text(c, t.name()).SingleLine().MinWidth(0).FontSize(12).FontWeight(weight).TextColor(ink)
 		})
 		selectTab.OnClick(func() {
@@ -291,19 +297,23 @@ func (a *application) tabButton(c *ui.Context, t *tab, style *editorStyle, width
 				a.selectTab(t)
 			}
 		})
+		if dirty {
+			draftDot(c, theme.Warning)
+			ui.Box(c).Width(3).Shrink(0)
+		}
 		label = "Close " + t.name()
 		close := quietButton(c.Key("close"), label, a.busy).Size(21, 24).Shrink(0).Tooltip(label)
+		closeInk := theme.TextMuted.Alpha(.7)
+		if hovered || selectTab.FocusVisible() || close.Focused() {
+			closeInk = theme.Text
+		}
 		close.Children(func() {
-			if hovered || selectTab.FocusVisible() || close.Focused() {
-				ui.Icon(c, closeIcon).Size(11, 11)
-			} else if dirty {
-				draftDot(c, style.ui.Danger)
-			}
+			ui.Icon(c, closeIcon).Size(9, 9).TextColor(closeInk)
 		})
 		close.OnClick(func() { a.requestClose(t, false) })
 		if over && dragging != t {
 			marker := ui.Box(c.Key("drop-marker")).Absolute().Top(4).Bottom(4).Width(3).
-				Radius(2).Background(style.ui.Text).PassThrough()
+				Radius(2).Background(theme.Text).PassThrough()
 			if after {
 				marker.Right(0)
 			} else {

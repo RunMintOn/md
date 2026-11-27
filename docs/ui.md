@@ -5,37 +5,41 @@
 ## 设计令牌（`appearance.go::newEditorStyle`）
 
 - `application.style` 按系统或所选外观、暗色纸面选项和 HSB 主题色缓存 `editorStyle`。桌面用 `ui`，纸内用 `pageUI`，所以暗色桌面可以承载亮纸和浅色渲染器配色。
-- 文档纸距窗口边缘 8–14 点，Diff 为 20 点。分栏纸之间约 18 点，纸头 34 点，纸张圆角 13 点。`SplitPercent` 会剪裁子面板，分栏纸的阴影由共用桌面绘制。
+- 文档纸与 Diff 纸都距窗口边缘 8 点，分栏纸之间 18 点。纸张圆角 9 点，描边 1 点 `s.ui.Text.Alpha(.06)`，阴影只在纸外 3 点内（`0/1/3`，22%）。`SplitPercent` 会剪裁子面板，分栏纸的阴影由共用桌面绘制。
 - `paper_colors.go` 存四套皮肤的画板渐变、六个取色预设和 HSB 推导。正文色与纸色按深浅指定。弱文字与强调色按相邻背景校正对比度。
 
 ## 工具栏（`toolbar.go`）
 
-- 窗口用 `mygo.TitleBarHiddenInset` 和 `TrafficLightPosition{Y: 15}`。桌面顶行至少 44 点，依次容纳交通灯、标签和新建按钮、拖拽区、视图切换及保存、打开。
-- 视图用 `RoleRadioGroup` 与选中下划线。窄窗 `<760` 只显示图标。换行、查找在文档纸头，大纲的开关固定在纸面左侧。换行、大纲和 Diff 折叠用 `RoleToggleButton`。
-- 打开文件用带加号的文件夹（`openIcon`），新建用 `+`，Diff 用带加号的方框加 `Diff` 文字。
+- 窗口用 `mygo.TitleBarHiddenInset` 和 `TrafficLightPosition{16, 11}`。顶栏拆成两行，各 36 点，都开 `DragWindow()`。
+- 第一行：交通灯让位区、拖拽区、大纲开关、竖线、`Source / Mixed / Preview / Split`、折行、查找、竖线、保存、打开。第二行：标签、拖拽区、加号与 Diff。
+- 文档纸不再有纸头。曾经的 `SOURCE / MIXED` 字标、统计、换行、查找都上移到第一行，Diff 纸头保留。
+- 两行的按钮统一 28 点见方、间距 4、右内缩 8，图标统一 16 网格、笔画 1.5（`lineIcon` 的 `viewBox` 是 16）。折行按钮在整页预览里不显示，预览没有可折的源码行。
+- 视图用 `RoleRadioGroup` 与选中下划线。窄窗 `<760` 只显示图标，并先隐藏统计角标。换行和 Diff 折叠用 `RoleToggleButton`。
+- 打开文件用文件夹（`openIcon`），新建用 `+`，Diff 用带加号的方框，标签用文档页图标（`docIcon`）。
 - 自建控件用 `quietButton`（`ButtonBase`、7 点圆角和弱文字色）。悬停与按下分别用 `SurfaceHover` 和 `SurfacePressed`。
 - **坑：`ui.ButtonBase(...).Menu(...)` 在本主题下会画成筛选器样式的下拉，且紧邻时底色贴在一起。** 已全部换成显式按钮；新增控件不要用 `.Menu`，除非确实需要菜单。
 - 右键/系统菜单仍在 `main.go::menu()`，与工具栏共用同一套动作。
 
 ## 标签栏（`toolbar.go::tabStrip`）
 
-- 标签常驻。当前标签有纸面胶囊与轻阴影，其他标签直接落在桌面上。
-- 标签滚动区测量文档名，宽度随标签长度与窗口剩余空间变化。溢出时 `Open tabs` 显示被遮挡的标签数量。关闭按钮与未保存圆点共享一个固定宽度的区域，指针悬停或键盘聚焦时显示关闭按钮。
+- 标签常驻在第二行，当前标签白 7.5% 底，未选中 2.8%，悬停 5%，底纹用 `Theme.Text.Alpha` 以便浅色桌面自动转成墨色。
+- 每个标签 26 点高，依次是 12 点文档图标、标题、未保存 5 点圆点、9 点关闭叉。关闭叉常驻但压暗到弱文字 70%，悬停或键盘聚焦时提到正文色。
+- 标签滚动区测量文档名，宽度随标签长度与窗口剩余空间变化。溢出时 `Open tabs` 显示被遮挡的标签数量。
 - 切换标签时 `revealTab` 记录目标，下一帧 `ScrollIntoView()` 把它带入视野（只做一帧，避免每帧抢滚动）。
 - 拖拽排序从标签文字按钮发起。`ui.DragOver[*tab]` 显示细竖线，指针位于目标标签的左半或右半时分别表示插在前面或后面。
 - **坑：不要在构建标签的循环里直接改 `a.tabs`。** 中途改切片会让同一帧里其它标签复用旧 key，MyGo 报 `two elements under one parent have the key` 并 panic。`tabButton` 只返回落点与前后方向，`tabStrip` 收完所有返回值后再调 `a.moveTab`。
-- 新建 Markdown 和新建 Diff 紧跟标签区。
+- 新建 Markdown 与新建 Diff 固定在第二行右端，与第一行的保存、打开共用同一条右边界。
 
 ## 查找、大纲与跳转（`find.go` / `reading.go`）
 
-- `tab.isReading()` 对应整页预览，查找匹配渲染文本。源码、Mixed、分栏使用同一个 MyGo 源码查找状态。查找条是纸头下方的布局行。源码查找的匹配范围与替换放在「Find Options」和替换行中。
-- 分栏预览使用 `DecorateSourceSpan` 将源码命中映射到渲染文字。源码计数包括链接地址和 Markdown 语法，预览纸头统计映射成功的命中。进入新命中时，预览定位到包含该命中的块。
+- `tab.isReading()` 对应整页预览，查找匹配渲染文本。源码、Mixed、分栏使用同一个 MyGo 源码查找状态。查找条是纸内第一行的布局行，不再挂在纸头下面。源码查找的匹配范围与替换放在「Find Options」和替换行中。
+- 分栏预览使用 `DecorateSourceSpan` 将源码命中映射到渲染文字。源码计数包括链接地址和 Markdown 语法，所以分栏里预览侧只高亮其中能映射到的命中（`reading.splitFind.count` 与源码计数通常不等）。进入新命中时，预览定位到包含该命中的块。
 - `readingState.readingIndex()` 用 `parser.New(markdownExtensions)` 解析 `doc.markdown()`，缓存 headings（`{offset, level, label}`）与版本号；版本取 `Buffer.Version()`，变了才重建。
 - 查找匹配建在 parser 的 PlainText 上（段落、标题、表格单元格）或 `Lines()` 上（代码、HTML、数学块）。匹配偏移是块内偏移，`anchor` 是外层块起点（表格单元格用 table 起点），跳转靠 `reveal(anchor)`。
 - `reveal()` 设 `target` 并置 `pending`，渲染时由 `Options.ObserveBlock` 回调比对块起点，命中就 `el.ScrollIntoView()`。
 - 整页预览查找用 `Options.DecorateSpans` 处理渲染文本偏移，分栏用同一渲染器的源码偏移回调。两者都保留行内对象，主题提供普通和当前命中的颜色。见 `docs/mygo.md`。
 - 大纲当前项用 `Current(ui.CurrentLocation)` 表达语义，不再包 `RoleListItem`（会变成 `AXRow`）；`Selected(true)` 会强制涂 accent 底色，弱高亮用 `Checked` + 自设背景。
-- 大纲展开时占 116–218 点，收起时占 30 点。双箭头停在原位，可点击或用 `⌘⌥1`。标题行靠缩进显示层级。滚动正文时，高亮跟随视口顶部的章节。点标题立即高亮目标，保留编辑焦点。分栏同时定位两侧，以源码位置决定高亮。
+- 大纲展开时列宽 `outlineWidth`（168 点，窄窗收到 120），与纸顶齐，纸上不含底卡与表头。收起时整列消失，释放全部宽度；开关只在第一行与 `⌘⌥1`。列内当前项是白 7% 圆角块加 600 字重，长标题加省略号。标题行靠缩进显示层级。滚动正文时，高亮跟随视口顶部的章节。点标题立即高亮目标，保留编辑焦点。分栏同时定位两侧，以源码位置决定高亮。
 - **坑：源码编辑器不能再无条件 `AutoFocus()`。** 查找条打开时每帧抢焦点，输入框拿不到键盘。`main.go` 只在 `!d.source.FindOpen()` 时给它 AutoFocus。
 - 源码查找条由 `editor.State.BuildFindBar` 在纸内构建，`ExternalFindBar` 关掉编辑器自带的浮层。同一帧内先 BuildFindBar 再读 `CurrentFindMatch` / `VisitFindMatches`，它们读的是本帧刚算出的匹配。
 - Mixed 只在源码版本改变时更新解析结果，选区改变时筛出当前应隐藏的标记范围。
@@ -101,12 +105,12 @@
 
 - `documentLanguage(path)`：`.html/.htm/.xhtml` 等走 HTML 语言与 `htmlSource` 主题，其余一律 Markdown。**坑：曾把 `.html` 当 Markdown 高亮，整行标签刷成同一块亮绿，用户评价「雷人」。** 保存后也要重新 `SetLanguage`（`document.save`）。
 - Markdown 的当前行用高亮行号标记，关闭行号时在光标所在的显示行旁画短线。选区用贴合字符范围的圆角底色。单光标的绘制可以短暂滑行，键入、滚动定位和输入法仍读即时位置。
-- Source 和 Mixed 的统计放在纸头右侧，窄窗会缩减内容。悬停可见完整统计。
+- Source、Mixed 与 Preview 的统计是纸内右下角的角标：高 26、只左上圆角 10、右下角沿用纸张 9 点、上/左各一条白 6% 细线、底纹为纸色混入 2% 墨色、文字 10.5 点。它浮在纸上不占正文高度，窗口窄于 760 或纸窄于 230 时不显示。悬停给出完整统计。
 - 预览里的代码块使用 `markdown.Theme.CodeColors = &source`，所以源码主题改动会同步到预览。
 
 ## 纸面阴影与分栏裁剪
 
-- 单栏纸（源码、预览、Diff 合并）用 `stylePaper` 的 `ui.Element.Shadow`，阴影画在纸张自身。
+- 单栏纸（源码、预览、Diff）用 `stylePaper` 的 `ui.Element.Shadow`，阴影画在纸张自身。
 - **`ui.SplitPercent` 会 `Clip` 每个子面板，子面板上的阴影跨不出缝。** 分栏时两张纸改用 `NoShadow()`，阴影在 `splitPaper` 的共用桌面 `Draw` 里用 `paintPaperShadow`（底层 `Painter.Shadow`）按两侧宽度重画。
 - 分栏宽度用 `splitWidths` 夹住最小 35 点，常数与 `ui.SplitPercent`（`Space(10)`）一致，否则拖到极窄时两栏宽度和布局对不上。
 
@@ -115,7 +119,7 @@
 - 真实窗口：`make dogfood`，步骤、产物与断言见 `docs/dogfood.md`。截图改动互动或预览后优先跑这条。
 - 离屏视图：`appearance_test.go::TestEditorScreenshots` 覆盖空文档、分栏、窄窗、最小窗口、混合、预览、查找+大纲、Diff、HTML。`MD_EDITOR_SCREENSHOTS=$PWD/.build/x make test` 导出 PNG。
 - 导出目录不会自动建：先 `mkdir -p`，否则 `saveTestImage` 报 `no such file or directory`。`TestEditorScreenshots` 另有 `workspace-reference-size`（1440×900，对照画板用）。
-- Diff 分栏多了 34 点纸头，`Find("Text comparison")` 的外框从纸头开始，点文本行要加 `paperHeadHeight`。拖分隔线用 `Find("Divider")`。
+- Diff 分栏多了 34 点纸头，`Find("Text comparison")` 的外框从纸头开始，点文本行要加 `paperHeadHeight`。拖分隔线用 `Find("Divider")`。文档纸已无纸头，编辑器从纸顶以下 12 点（Mixed 与 Preview 14 点）起排。
 - `ui.Tester` 能力：`SetDark`、`SetScale`、`SetTitleBar`、`Find`（按 label）、`Click`、`Key`、`Press/Move/Release`（拖拽）、`DropFiles`、`HasText`、`Image`。
 - 缩放查看：`sips --resampleWidth 1000 in.png --out review.png`。
 - 从截图取色（本机无 ImageMagick、无 Python PIL）：
@@ -140,7 +144,11 @@
 | 空状态一律留白 | 用户认为「没有内容」类提示是废话 |
 | Preview 只读，编辑在 Source/Mixed | 整页排版与光标编辑分开，避免交互冲突 |
 | 不放当前行整块底色，改用行号提示与边缘短线 | 长源码软换行后每行涂满，叠起来像误选了一整段 |
-| 统计放在纸头右侧，不再占纸底一行 | 右下角统计常年占 29 点正文高度，而它多数时候不用看 |
+| 统计浮动在纸内右下角，不占正文高度 | 右下角一行统计会常年吃掉 29 点正文高度，而它多数时候不用看 |
+| 顶栏拆成两行，文档纸不再有纸头 | 同一批控件在顶栏与纸头重复出现，纸头又白占 34 点 |
+| 纸张参数照 ArcMD：8 点内缩、9 点圆角、6% 描边 | 用户反复觉得「边框太宽」，实测差距来自圆角与纸缝，不在内缩 |
+| Diff 纸与文档纸同吃 8 点边距 | 两种纸并排时缩进不同会读成两层桌面 |
+| 图标统一 16 网格、笔画 1.5 | 24 网格按 16/19 混排时粗细不齐 |
 | 标题不用衬线，Mixed 与 Preview 同一系统字体 | 三种视图切换时字号与视觉重心互相跳变 |
 | Preview 按正文块对齐，并恢复进入前的全部选区 | 两侧视口高度不同，按滚动比例对齐会漏掉一段正文 |
 | 光标只滑行绘制位置，逻辑位置即时 | 键入、滚动定位和输入法候选框不能跟动画走 |
