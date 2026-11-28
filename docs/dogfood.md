@@ -30,8 +30,9 @@ make dogfood   # 构建带 dogfood 标签的二进制，在临时目录跑脚本
 
 在 offstage 的虚拟显示器上跑构建版，用户在物理桌面上的实例不碰。2026-11-28 已按这套流程跑过一轮。
 
-- 先给构建版一个独立身份。拷一份 `dist/md.app`，用 `PlistBuddy` 把 `CFBundleIdentifier` 改成 `com.runminton.md-walk`、`CFBundleName` 改成 `MDWalk`，再 `codesign --force --sign -`。**不要用 `cua.getApp("md")`**：按名字会命中和安装版同 bundle id 的任何副本，本仓 `.build` 下旧副本被 LaunchServices 登记过，会直接启动那个旧版并在用户屏幕上开一个窗口。
-- 启动用 `open -n -g --env HOME=<临时目录> -a <构建版>`，`-g` 不抢焦点，独立 HOME 不动用户的 `workspace.json`。窗口有时直接落在虚拟显示器，否则 `offstage place --window <id>` 搬过去。
+- 先给构建版一个独立身份。拷一份 `dist/md.app`，用 `PlistBuddy` 把 `CFBundleIdentifier` 改成 `com.runminton.md-walk`、`CFBundleName` 改成 `MDWalk`，再 `codesign --force --sign -`。**不要用 `cua.getApp("md")`**：按名字会命中和安装版同 bundle id 的任何副本，本仓 `.build` 下旧副本被 LaunchServices 登记过，会直接启动那个旧版并在用户屏幕上开一个窗口。遇到就 `terminate()` 并用 `lsregister -u <旧 bundle>` 注销登记。
+- 每次改完代码先 `make app`，再重新拷一份并重签名。旧标签页里的进程跑的是旧二进制，不要拿它的行为下结论。截图落在 `.build/walk/`，可直接作为验收证据。
+- 启动用 `open -n -g --env HOME=<临时目录> -a <构建版>`，`-g` 不抢焦点，独立 HOME 不动用户的 `workspace.json`。主窗口有时直接落在虚拟显示器；**设置窗口默认开在物理屏幕**，开出来立刻 `offstage place --window <id>` 搬走。
 - 每次 GUI 调用前后配 `offstage handoff begin/end`，窗口 id 要对得上。CUA 的 App 绑定跟着应用的前台窗口跑，**设置窗口开着时读到的 AX 树是设置窗口**，先关掉它再操作主窗口。
 - 键盘：`pressKey` 的方向键要写 `Left`/`Right`/`Up`/`Down`，写 `left` 会报 `keyNotFound`；翻页与空格不生效，滚动用 `w.scroll([x,y],"down",页数)`。`⌘B`、`⌥⌘1`、`⇧⌘.` 这类组合直接写 `cmd+b`、`cmd+alt+1`、`cmd+shift+period`。
 - 编辑器会把 Tab 吃成缩进，所以从编辑器无法用 Tab 走到顶栏，焦点环只能靠菜单键位与指针验。
@@ -104,7 +105,9 @@ mv "$scratch/md.app" ".build/previous-install.$stamp/md.app" && rmdir "$scratch"
 
 ## 最近一次安装
 
-2026-11-28 把 `be28334` 换入 `~/Applications/md.app`。用户实例先 `SIGTERM`，0.5 秒自行退出（无草稿）；`renameatx_np(RENAME_SWAP)` 原子换入，旧包与 `workspace.json` 留在 `.build/previous-install.20261128-034015`。核对通过：`codesign --verify --strict`、安装包与 `dist` 二进制 `cmp`/md5 一致、隔离 HOME 加 `-g` 启动后出现 layer 0 主窗口。真窗口按键验收未做，清单见「真窗口走查清单」。
+2026-11-28 把 `be28334` 换入 `~/Applications/md.app`。用户实例先 `SIGTERM`，0.5 秒自行退出（无草稿）；`renameatx_np(RENAME_SWAP)` 原子换入，旧包与 `workspace.json` 留在 `.build/previous-install.20261128-034015`。核对通过：`codesign --verify --strict`、安装包与 `dist` 二进制 `cmp`/md5 一致、隔离 HOME 加 `-g` 启动后出现 layer 0 主窗口。当时的真窗口按键验收未做，已于同日补上，见「真窗口走查清单」。
+
+**当前状态：安装版落后于仓库。** `dist/md.app` 含 `d2deecb` 的三处修复（Mixed 跳转后不出图、状态条留旧提示、行级 Format 撤销后选区跑偏），`~/Applications/md.app` 仍是 `be28334`。换装要等用户退出正在运行的实例，不要 `kill` 掉有草稿的那个。
 
 ## 安装版验证
 

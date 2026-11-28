@@ -25,6 +25,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 - `scripts/prepare-mygo.py` 把固定版本的 MyGo 复制到 `.build/mygo` 并应用[补丁](docs/mygo.md)。新增的 Go 文件以 `scripts/mygo_line_images.go.txt` 这类模板放进包里。编译统一用 `-modfile=.build/editor.mod`。
 - 不要改 GOMODCACHE。`go test -overlay` 无法替换 GOMODCACHE 下的文件（Go 直接拒绝），必须用复制 + modfile 方案。
 - `.build/`、`dist/`、`assets/*.js` 不进版本库；`assets/` 由 `npm run build`（esbuild）生成并 `go:embed`。
+- **坑：在仓库根 `go build ./...` 会落一个 `md-editor` 二进制**（包名来自目录名），进 `git status` 的未跟踪列表。补编译检查后把它 `trash` 掉，或只用 `make test` / `make app` / `go vet`。
 
 ## 渲染：Pele 与 MathJax
 
