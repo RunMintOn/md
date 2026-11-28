@@ -72,7 +72,7 @@ MD_EDITOR_SCREENSHOTS=$PWD/.build/screens make test   # 额外导出原生视图
 
 上一版已在真实窗口跑通打开、编辑、Mixed、预览往返与保存（MyGo `v0.10.0`）。纸堆版的离屏结果、Diff 粘贴基准和安装状态见 `docs/paper-ui.md`「验收与安装」。
 
-`be28334` 已于 2026-11-28 换入 `~/Applications/md.app`，签名、与 `dist` 的二进制 `cmp`、隔离 HOME 的启动窗口都核对过。真窗口走查已于同日完成，发现的三处缺陷（Mixed 跳转后不出图、状态条留旧提示、行级 Format 撤销后选区跑偏）已修，`dist` 含修复、安装版仍是 `be28334`。结论与仍需人工确认的部分见 `docs/backlog.md`「真窗口走查」与「遗留」。
+`be28334` 已于 2026-11-28 换入 `~/Applications/md.app`，签名、与 `dist` 的二进制 `cmp`、隔离 HOME 的启动窗口都核对过。同日完成真窗口走查，发现的三处缺陷（Mixed 跳转后不出图、状态条留旧提示、行级 Format 撤销后选区跑偏）已修，当晚把含修复的构建（`d2deecb`）也换入安装版。结论与仍需人工确认的部分见 `docs/backlog.md`「真窗口走查」与「遗留」。
 
 - 启动台图标已在本机安装版验证并刷新缓存；与其他 Dock 邻居的并排观感仍需人眼判断，见 `docs/dogfood.md`「安装版验证」。
 - `Default Apps` 已离屏验证逐项设置、取消后保留恢复记录和跨重启恢复。系统确认与 Finder 双击待真机验证。

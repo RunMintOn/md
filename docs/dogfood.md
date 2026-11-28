@@ -107,7 +107,7 @@ mv "$scratch/md.app" ".build/previous-install.$stamp/md.app" && rmdir "$scratch"
 
 2026-11-28 把 `be28334` 换入 `~/Applications/md.app`。用户实例先 `SIGTERM`，0.5 秒自行退出（无草稿）；`renameatx_np(RENAME_SWAP)` 原子换入，旧包与 `workspace.json` 留在 `.build/previous-install.20261128-034015`。核对通过：`codesign --verify --strict`、安装包与 `dist` 二进制 `cmp`/md5 一致、隔离 HOME 加 `-g` 启动后出现 layer 0 主窗口。当时的真窗口按键验收未做，已于同日补上，见「真窗口走查清单」。
 
-**当前状态：安装版落后于仓库。** `dist/md.app` 含 `d2deecb` 的三处修复（Mixed 跳转后不出图、状态条留旧提示、行级 Format 撤销后选区跑偏），`~/Applications/md.app` 仍是 `be28334`。换装要等用户退出正在运行的实例，不要 `kill` 掉有草稿的那个。
+**当前状态：安装版与仓库一致。** 2026-11-28 22:11 又把 `d2deecb`（含 Mixed 跳转补帧、状态条随视图清空、行级 Format 只写差异字节）换入 `~/Applications/md.app`。用户实例 `SIGTERM` 后 0.5 秒自行退出（无草稿），原子换入，旧包与 `workspace.json` 在 `.build/previous-install.20261128-221109`。核对：`codesign --verify --strict`、与 `dist` 二进制 `cmp` 一致、`dep github.com/egoist/mygo v0.10.0`、隔离 HOME 加 `-g` 启动后出现 `smoke-check.md` 的 layer 0 窗口。
 
 ## 安装版验证
 
