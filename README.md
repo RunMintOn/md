@@ -1,28 +1,99 @@
-# md
+<p align="center">
+  <img src="docs/images/icon.png" width="112" height="112" alt="">
+</p>
 
-独立的 macOS Markdown 编辑器，使用 MyGo 原生界面。文档可以切换源码、混合编辑、预览和分栏。临时文本 Diff 支持双侧编辑及实时比较。
+<h1 align="center">md</h1>
+
+<p align="center">A macOS Markdown editor drawn by MyGo's native UI.<br>
+One file, four views, and a two-sided diff — no WebView, no bundled browser runtime.</p>
+
+<p align="center">
+  <img alt="macOS 13 or later" src="https://img.shields.io/badge/macOS-13%2B-1c1c1e?logo=apple&logoColor=white">
+  <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white">
+  <a href="https://github.com/egoist/mygo"><img alt="MyGo v0.10.0" src="https://img.shields.io/badge/MyGo-v0.10.0-3ddc84"></a>
+  <img alt="Native UI" src="https://img.shields.io/badge/UI-native-EE654D">
+</p>
+
+<p align="center"><a href="README.zh-CN.md">简体中文</a></p>
+
+![Split view: the Markdown source on the left, the rendered page on the right](docs/images/split.webp)
+
+## One file, four views
+
+Every view reads the same Markdown source and shares one selection, so switching views never loses work.
+
+| View | What it shows | Key |
+| --- | --- | --- |
+| **Source** | The file itself, with line numbers, syntax colour and soft wrap. | `⌘1` |
+| **Mixed** | The same editable text, with headings, emphasis and markers drawn at their own size, and images shown under the line that links them. | `⌘2` |
+| **Preview** | A read-only page: tables, quotes, code with a copy button, images, formulas and Mermaid diagrams. | `⌘3` |
+| **Split** | Source on the left, page on the right, scrolled together. Drag the divider to trade width. | `⌘4` |
+
+`⌘⇧V` opens Preview at the paragraph you were reading and returns you to the same place, with the selection intact.
+
+![Mixed view: a Mermaid diagram below the fence that draws it](docs/images/mixed.webp)
+
+## Writing
+
+- **Format menu, not markup typing.** `⌘B`, `⌘I`, `⌘K`, `⇧⌘C` and `⇧⌘X` for bold, italic, link, inline code and strikethrough. `⌥⌘1`–`⌥⌘6` for headings, `⇧⌘7` / `⇧⌘8` / `⇧⌘9` for ordered, unordered and task lists, `⇧⌘.` for quotes.
+- **Mixed edit across paragraphs.** Typing, selecting and undo work over the whole document while the markers stay visible.
+- **Find where you are.** `⌘F` searches the current view, `⌘G` and `⇧⌘G` step through matches, and `⌘⌥F` opens find and replace over the source. In Split and Preview, one search highlights the source and the rendered text — the rendered page is not switched back to source to show a match.
+- **Outline.** `⇧⌘O` lists headings beside the page; click one to jump. `⌘+`, `⌘−` and `⌘0` scale the reading text.
+- **Word and token count** sits in the lower-right corner of the page, and counts only the selected text when there is a selection. The estimate method and visibility live in Settings.
+
+## Files
+
+- **Open** from the app, from Finder, or by dropping a UTF-8 text file on the window. Recently opened files sit under *File → Open Recent*.
+- **Save** with `⌘S`. A conflict check compares the file on disk against what was last read, and asks before overwriting. Closing a dirty window or quitting asks first.
+- **Images** can be pasted or linked. A pasted image is held in memory until you save, then written into `<document name>.assets/` beside the file and linked by relative path.
+- **Rename** with `⇧⌘R` or by double-clicking the tab. The `.assets` directory and the links in the document follow the new name.
+- **Tabs** restore on next launch with their order, view, scroll position and selection, as long as the document had been saved to disk. `⇧⌘T` reopens a closed tab, up to the last 20.
+
+## Diff
+
+A temporary two-sided comparison, opened as its own tab with `⇧⌘D`. Both sides are editable and recompute line and word highlights as you type. Switch between split and unified, fold unchanged lines, and wrap long lines independently of the document's own setting. The compared text lives in the tab until you close it.
+
+![Text diff: two editable pages with line and word highlights](docs/images/diff.webp)
+
+## Appearance
+
+Settings holds four pages.
+
+| Page | What it controls |
+| --- | --- |
+| **Appearance** | Light or dark, the paper colour in dark mode, and the accent. Six presets, or pick any colour with the colour picker. |
+| **Editor** | Token estimate method, and whether the corner statistics show. |
+| **Shortcuts** | Every shortcut the app defines, including the editor's line moves, line duplication and multiple cursors. |
+| **Default Apps** | 28 content types, grouped and searchable. Each row sets that one type to `md`, or restores the app it used before. |
+
+![Dark appearance](docs/images/preview-dark.webp)
+
+Dock clicks bring the existing window to the current desktop, keeping its tabs and drafts.
+
+## Build
 
 ```sh
-make app
+make app         # dist/md.app
 open dist/md.app
+make dogfood     # dev build that walks a real window through editing, preview and saving
+make test        # Go tests: files and images, workspace, both diff sides, Mermaid and formulas
 ```
 
-构建需要 Xcode Command Line Tools、Go 1.27.3、Node 和 Python 3。应用运行需要 macOS 13 或更高版本，Mermaid 和公式使用系统 JavaScriptCore。可从应用打开文件，或在 Finder 的「打开方式」中选择 md。
+Requirements: Xcode Command Line Tools, Go 1.27.3, Node, Python 3. macOS 13 or later to run. Mermaid and formulas run on the system JavaScriptCore.
 
-- 点击标题栏的视图按钮或按 `⌘1` 到 `⌘4` 直达四种视图。`⌘⇧V` 从当前阅读位置打开预览，再按一次回到原编辑视图。Mixed 保留可编辑的 Markdown 标记，用字号和样式区分标题与强调，并在图片语法下方显示图片。
-- 源码和混合模式的自动换行按钮在顶栏，默认开启，也可以按 `⌥⌘W`。临时 Diff 有独立的换行按钮。
-- 标签栏可一键新建文档和 Diff，对应 `⌘T` 和 `⇧⌘D`。`⇧⌘T` 恢复刚关掉的标签。拖动标签可排序，`⇧⌘[` / `⇧⌘]` 或 `⌃Tab` / `⌃⇧Tab` 按顺序切换，`⌃⌘←` / `⌃⌘→` 挪动标签。可从 Finder 拖入 UTF-8 文本文件，或用「File → Open Recent」找回最近打开的文档。源码和配置文件在源码视图中编辑。
-- Format 菜单用 `⌘B`、`⌘I`、`⌘K`、`⇧⌘C`、`⇧⌘X` 加粗、斜体、链接、行内代码与删除线，`⌥⌘1` 到 `⌥⌘6` 设标题，`⇧⌘7` / `⇧⌘8` / `⇧⌘9` 切换有序、无序与任务列表，`⇧⌘.` 引用。
-- `⌘F` 在当前视图查找，`⌘G` 和 `⌘⇧G` 跳到下一处和上一处。`⌘⌥F` 打开源码查找替换。
-- `⇧⌘O` 打开标题大纲，点击标题即可跳转。`⌘+`、`⌘−`、`⌘0` 调整或重置正文缩放。
-- `⌘S` 保存当前文档及粘贴的图片，未命名文档从 `~/Documents` 起选位置。`⇧⌘R` 或双击标签改文件名，同名 `.assets` 目录与正文链接一起更新。重启后恢复上次打开的磁盘文档、标签顺序、视图和阅读位置。
-- 在 `Settings… → Appearance` 切换深浅外观、暗色下的纸张颜色与主题色。可以选六个预设色，也可以打开取色器。`Settings… → Shortcuts` 列出全部键位，包括编辑器自带的移动行、复制行与多光标。
-- 字数与 token 估算显示在源码纸右下角，有选区时只计算选中的文本。在 `Settings… → Editor` 可以切换估算方式或隐藏统计。
-- 在 `Settings… → Default Apps` 筛选类型，点击对应行的 “Set to md”。macOS 可能要求确认。“Restore previous app” 恢复最近一次成功更改。
-- 点击 Dock 上的 `md` 会唤出已有主窗口。主窗口会请求移到当前桌面，保留打开的标签和草稿。
+`make` copies a pinned MyGo into `.build/mygo`, applies the patches the editor needs, and builds against `-modfile=.build/editor.mod`. Nothing is installed into your module cache. `npm run build` bundles `renderer/pele.js` and `renderer/math.js` into `assets/`, which `go:embed` picks up.
 
-`make test` 检查文件与图片、工作区交互、两侧 Diff 编辑，以及 Pele 和 MathJax 的本地渲染。构建期间在 `.build` 中复制固定版本的 MyGo，并加入 Diff 左侧编辑和 Markdown 导航、高亮所需的入口。
+## How it is put together
 
-`make dogfood` 用独立工作区启动开发版窗口，执行打开、编辑、预览往返和保存，并把窗口内容截图与示例文档写到 `.build/dogfood.*`。这个入口随 `dogfood` 构建标签启用。
+| Path | What it holds |
+| --- | --- |
+| `document.go` | One document: a MyGo editor state over the Markdown source, plus saving, conflict checks and image rebasing. |
+| `mixed.go`, `preview.go`, `reading.go` | The three rendered views and the reading state they share. |
+| `render_darwin.go`, `renderer/` | Mermaid through Pele and formulas through MathJax, both rasterised by AppKit. |
+| `workspace.go`, `toolbar.go`, `find.go`, `rename.go` | Tabs, the two top rows, search, and renaming with its assets. |
+| `format.go`, `shortcuts.go`, `settings.go` | The Format menu, the single shortcut table, and persisted preferences. |
+| `docs/` | Notes on the UI, MyGo patches, the real-window walk-through and the desktop behaviour. |
 
-首版范围见 [SPEC.md](SPEC.md)。
+## Status
+
+`0.1.0`, built and used on one machine. There is no signed or notarised release to download yet, so the app is built from source. Native dialogs, Finder drag and drop, input methods and very large files are the parts that have been exercised least — `docs/backlog.md` keeps the list.
