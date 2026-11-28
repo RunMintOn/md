@@ -12,6 +12,7 @@
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white">
   <a href="https://github.com/egoist/mygo"><img alt="MyGo v0.10.0" src="https://img.shields.io/badge/MyGo-v0.10.0-3ddc84"></a>
   <img alt="原生界面" src="https://img.shields.io/badge/UI-native-EE654D">
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-3da639"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a></p>
@@ -99,3 +100,7 @@ make test        # Go 测试：文件与图片、工作区、两侧 Diff、Merma
 `0.1.0`，目前只在一台机器上构建和使用。还没有签名、公证过的发行包，需要从源码构建。系统对话框、Finder 拖放、输入法和 MB 级文件是验证最少的部分，清单在 `docs/backlog.md`。
 
 首版范围见 [SPEC.md](SPEC.md)。
+
+## 许可
+
+MIT。`make app` 会把 Pele、MathJax 与 MyGo 的许可证一并复制到应用的 `Resources/Notices`。

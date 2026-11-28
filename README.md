@@ -12,6 +12,7 @@ One file, four views, and a two-sided diff — no WebView, no bundled browser ru
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white">
   <a href="https://github.com/egoist/mygo"><img alt="MyGo v0.10.0" src="https://img.shields.io/badge/MyGo-v0.10.0-3ddc84"></a>
   <img alt="Native UI" src="https://img.shields.io/badge/UI-native-EE654D">
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-3da639"></a>
 </p>
 
 <p align="center"><a href="README.zh-CN.md">简体中文</a></p>
@@ -97,3 +98,7 @@ Requirements: Xcode Command Line Tools, Go 1.27.3, Node, Python 3. macOS 13 or l
 ## Status
 
 `0.1.0`, built and used on one machine. There is no signed or notarised release to download yet, so the app is built from source. Native dialogs, Finder drag and drop, input methods and very large files are the parts that have been exercised least — `docs/backlog.md` keeps the list.
+
+## License
+
+MIT. The bundled Pele, MathJax and MyGo notices are copied into the app's `Resources/Notices` by `make app`.

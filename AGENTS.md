@@ -7,6 +7,7 @@
 - 查看真实窗口时先读 `docs/dogfood.md`。应用改动验证通过后，直接按其中的安装步骤更新 `~/Applications/md.app`，无需再次确认。
 - 预览里图片、公式与查找高亮共用行内对象与 `DecorateSpans` / `DecorateSourceSpan`，改其中一处先读 `docs/mygo.md` 的补丁适用条件；Diff 粘贴性能用 `BenchmarkDiffPaste` 复测。
 - 改窗口、桌面（Space）、Dock 唤出与焦点相关的行为：先读 `docs/spaces.md`（`MoveToActiveSpace` 的取舍、已验证的失败改法、桌面取证手法）。
+- 改 README、截图素材、许可证或往 awesome-mygo 提收录：先读 `docs/publishing.md`（公开仓库现状、截图生成命令、对方 catalog 的硬性规则与踩坑）。
 - 改动界面后要对照画板，照 `docs/paper-ui.md`「画板」的取图与 `.build` overlay 取样流程，不要往仓库加临时截图测试。
 
 ## 入口
