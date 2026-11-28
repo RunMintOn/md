@@ -97,7 +97,8 @@ go test -modfile=.build/editor.mod -run '^$' -bench '^BenchmarkDiffPaste$'
 - 颜色控件：`ui.ColorPicker(c, &color)` 是 AppKit 风格的取色面板（色相滑条 + 饱和度/明度方块 + hex 输入 + 常用色块），`ui.ColorWell(c, &color)` 是点击弹出它的色块。两者都自带焦点、方向键与无障碍语义，做主题色一类别自绘取色器。单值滑杆用 `ui.Slider(c, &v, lo, hi)`。
 - 主题：`c.SetTheme(&theme)` 改整窗（在 `ui.View` 函数开头调用）；`ui.Themed` 只对子树生效。`editor.DefaultTheme(*ui.Theme)`、`markdown.DefaultTheme(*ui.Theme)` 从窗口主题派生，改 `ui.Theme` 的 Surface/Border/Accent 会连带影响控件。
 - 编辑器：`editor.State` 的 `Theme`、`Font`、`SoftWrap`、`Placeholder`、`OnInput`、`FitContent`、`ScrollY/SetScrollY`、`LineTop`、`ScrollTo`、`Selection/SetSelections`、`Select`、`Insert`、`CursorPos`、`Run(Command)`。`Command` 含 `Find`、`FindNext`、`FindPrevious`、`FindReplace`。
-- 行内显示：`State.SetInlays([]Inlay)` 插入显示提示。`State.SetReplacements([]Replacement)` 用 `Text` 替换源码范围的显示内容，源码偏移、复制和撤销仍基于原内容。
+- 改文本与撤销：直接调 `Buffer.Edit(...)` 不会把当前选区记进撤销步骤，撤销时按编辑范围映射已有选区，**落在被替换范围里的端点会被推到该范围的末尾**。所以「整行替换」会让选区从行首跳到行尾，紧接着的 `⌘B` 就写进正文中间。改一行时只替换新旧内容的公共前缀与后缀之间的差异字节（见 `format.go` 的 `commonPrefix` / `commonSuffix`）。`State.Insert` 走编辑器自己的粘贴路径，会记录选区。
+- 行内显示：`State.SetInlays([]Inlay)` 插入显示提示。`State.SetReplacements([]Replacement)` 用 `Text` 替换源码范围的显示内容，源码偏移、复制和撤销仍基于原内容。`State.VisibleLines()` 返回的是**上一帧排版**出的可见行范围，大跳之后会落后于实际视口；依赖它决定「要不要渲染」时，范围变化后调一次 `c.Invalidate()` 补帧。
 - 截图：`Window.CapturePage()` 返回 PNG，对 `Content` 窗口会重画一帧再取。**离屏或被遮挡的窗口不会自行推帧**，需要推进布局时就把 `CapturePage` 当作「再画一帧」用；`ScrollState.ScrollTo` 仍需多帧，不能靠它收尾。
 - 系统默认应用：`NSWorkspace.setDefaultApplicationAtURL:toOpenContentType:`（macOS 12+）。系统可能异步请求确认。完成后用 `URLForApplicationToOpenContentType:` 回读实际关联。
 - Dock 重开：`App.OnActivate` 接收 AppKit 的 `applicationShouldHandleReopen:hasVisibleWindows:`。已有主窗口时调用 `Show()`，用 `NativeHandle()` 给主窗口保留原有 `collectionBehavior` 并追加 `NSWindowCollectionBehaviorMoveToActiveSpace`。

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -259,9 +260,18 @@ func rewriteSelectedLines(st *editor.State, mark func(body string) bool, write f
 		if body == "" {
 			continue
 		}
+		start, end := snap.LineStart(line), snap.LineEnd(line)
+		old, next := snap.Slice(start, end), write(indent, body, remove)
+		if old == next {
+			continue
+		}
+		// Write only the bytes that differ. Replacing the whole line makes
+		// undo map the selection to the end of that line, so the next format
+		// lands in the middle of the text.
+		head := commonPrefix(old, next)
+		tail := commonSuffix(old[head:], next[head:])
 		edits = append(edits, editor.Edit{
-			Start: snap.LineStart(line), End: snap.LineEnd(line),
-			Text: write(indent, body, remove),
+			Start: start + head, End: end - tail, Text: next[head : len(next)-tail],
 		})
 	}
 	if len(edits) == 0 {
@@ -277,6 +287,28 @@ func rewriteSelectedLines(st *editor.State, mark func(body string) bool, write f
 	}
 	st.SetSelections(next...)
 	return true
+}
+
+// commonPrefix gives the length of the start a and b share.
+func commonPrefix(a, b string) int {
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	return n
+}
+
+// commonSuffix gives the length of the end a and b share, backwards from
+// the last byte, kept on a rune boundary so the edit stays valid UTF-8.
+func commonSuffix(a, b string) int {
+	n := 0
+	for n < len(a) && n < len(b) && a[len(a)-1-n] == b[len(b)-1-n] {
+		n++
+	}
+	for n > 0 && n < len(a) && !utf8.RuneStart(a[len(a)-n]) {
+		n--
+	}
+	return n
 }
 
 func trimIndent(line string) string {

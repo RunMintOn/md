@@ -54,6 +54,7 @@
 - 标题按 `mixedHeadingSizeDiffs = {5, 3, 1, 0, 0, 0}` 叠加在 `sourceFont.Size` 上（照 MarkEdit 的 `editor.headerFontSizeDiffs` 默认值），字重 650，行高 `min(1.32, LineHeight)`。叠加基准用 `sourceFont.Size` 而非当前字号，所以缩放和编辑器字号设置会一起生效。
 - 语法着色在 `appearance.go` 的 `liveSource`：标题文字 `#245D78`（暗纸 `#9CDAFA`），标点 `#925337`（暗纸 `#D7977F`）。`**` 与 `*` 的定界符由 lexer 切分成 `TokenPunctuation`，粗体文字走 `TokenStrong` 的 Bold。
 - Mermaid 围栏在闭合后也会在围栏最后一行下方生成一张光栅图，与图片共用 `LineImages` 与缓存（`mixedDiagrams`）。未闭合的围栏不渲染，避免边输入边出图。
+- **坑：`VisibleLines` 报的是上一帧排版出的行范围。** 一次大跳（拖滚动条、`End`、快速一划）会让新进视口的围栏落在 ±16 窗口外，那一帧之后再没人要帧，图就一直缺着。`applyMixed` 记住上次用的范围，范围变了就 `c.Invalidate()` 补一帧。`ui.Tester` 的 `settle()` 会自动补帧到没有请求，所以这个缺陷在测试里复现不出来，只能真窗口验。
 - 图片挂在对应源码行下方，保持宽高比，最大为可用正文宽度和 360 点高，上下各 6 点间距。只在可见行 `±16` 行内发起加载，窗口外的图继续从缓存取。已加载的图片离开视口后仍占原高度，避免滚动时页面跳动并重生跳动。
 - Mixed 的行号最小宽度设为 1 位（`MinLineNumberDigits`），否则 19 行的文档也会留三位行号槽。Source 与其它视图仍为 3 位。
 - Mixed 的表格与代码块按源码展示。Preview 提供完整排版。
@@ -62,7 +63,7 @@
 ## 空状态与文案
 
 - 空文档不画 placeholder、空白占位或「没有内容」类说明。已删 `Start writing…`、`Nothing to preview yet.`、`No headings yet`、`Add text`，保存成功也不再写状态条。
-- 保留必要的反馈：磁盘冲突提示、错误消息、查找结果计数。状态条带 `RoleStatus`，`view` 对变化的 `a.status` 调一次 `c.Announce`；新出现的状态节点本身不会被读屏读出，只靠角色不够。`TestStatusIsAnnounced` 守着这一条。
+- 保留必要的反馈：磁盘冲突提示、错误消息、查找结果计数。状态条带 `RoleStatus`，`view` 对变化的 `a.status` 调一次 `c.Announce`；新出现的状态节点本身不会被读屏读出，只靠角色不够。`TestStatusIsAnnounced` 守着这一条。视图变化（源码/混合/预览/分栏）会清空状态条，否则「Switch to Source…」会跟着用户进到他能编辑的视图里还挂着。
 - 原因：用户认为这些文案只是复述眼前状态，要求「没内容就留白」。新增提示前先确认它带来新信息或可操作入口。
 
 ## 预览排版与来回定位

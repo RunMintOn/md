@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -77,8 +78,12 @@ func TestHeadingReplacesLevelAndKeepsIndent(t *testing.T) {
 	if got := st.Buffer.String(); got != "Title\n  Sub\n" {
 		t.Fatalf("heading toggle wrote %q", got)
 	}
-	if !clearHeading(st) {
-		t.Fatal("clear heading did nothing")
+	// Nothing carries a heading now, so clearing has nothing to write.
+	if clearHeading(st) {
+		t.Fatal("clear heading rewrote lines that had no heading")
+	}
+	if got := st.Buffer.String(); got != "Title\n  Sub\n" {
+		t.Fatalf("clear heading wrote %q", got)
 	}
 }
 
@@ -143,5 +148,27 @@ func TestFormatDoesNothingInPreview(t *testing.T) {
 	}
 	if a.status == "" {
 		t.Fatal("formatting in preview did not say how to get to an editable view")
+	}
+}
+
+// Undo used to leave the selection at the end of the first replaced line, so
+// the next format wrote its markers into the middle of the text.
+func TestUndoKeepsTheWholeSelection(t *testing.T) {
+	st := formatState("# Title\n\n一段文字。\n", editor.Selection{Anchor: 0, Head: 0})
+	st.Select(0, st.Buffer.Len())
+	if !toggleLineStyle(st, quoteStyle) {
+		t.Fatal("quote did nothing")
+	}
+	if !st.Run(editor.Undo) {
+		t.Fatal("undo found no step")
+	}
+	if got := st.Buffer.String(); got != "# Title\n\n一段文字。\n" {
+		t.Fatalf("undo restored %q", got)
+	}
+	if !toggleInline(st, "**") {
+		t.Fatal("bold did nothing")
+	}
+	if got := st.Buffer.String(); !strings.HasPrefix(got, "**# Title") || !strings.HasSuffix(got, "。**\n") {
+		t.Fatalf("after undo and bold the text is %q, so the markers missed the ends", got)
 	}
 }

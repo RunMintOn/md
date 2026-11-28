@@ -26,6 +26,8 @@ type mixedPresentation struct {
 	font       ui.Font
 	lineHeight float32
 	codeColor  ui.Color
+	first      int
+	last       int
 	code       []editor.TextBackground
 	images     []mixedImage
 	diagrams   []mixedDiagram
@@ -107,6 +109,12 @@ func (t *tab) applyMixed(a *application, c *ui.Context, style *editorStyle, firs
 	for _, shown := range m.shown {
 		previous[shown.Line] = shown.Source
 	}
+	// VisibleLines reports the range the editor laid out last frame. A jump
+	// (scrollbar drag, End, a flick) lands past that range, so the fences it
+	// brought into view get no picture until something else asks for a
+	// frame. Ask for that frame here, once per range.
+	jumped := first != m.first || last != m.last
+	m.first, m.last = first, last
 	shown := m.shown[:0]
 	for _, img := range m.images {
 		var src ui.ImageSource
@@ -137,4 +145,7 @@ func (t *tab) applyMixed(a *application, c *ui.Context, style *editorStyle, firs
 		clear(m.shown[len(shown):])
 	}
 	m.shown, e.LineImages = shown, shown
+	if jumped && len(m.diagrams) > 0 {
+		c.Invalidate()
+	}
 }

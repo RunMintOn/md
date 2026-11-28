@@ -84,6 +84,8 @@ type application struct {
 	renameText     string
 	renameFocused  bool
 	announced      string
+	shownMode      int
+	shownModeSet   bool
 }
 
 var startDogfood func(*application) bool
@@ -323,6 +325,12 @@ func (a *application) view(c *ui.Context) {
 	if t == nil {
 		return
 	}
+	// A message about the view gives way when the view changes, so the bar
+	// does not keep telling a reader to switch to the view they are in.
+	if a.shownModeSet && t.mode != a.shownMode {
+		a.status, a.announced = "", ""
+	}
+	a.shownMode, a.shownModeSet = t.mode, true
 	style := a.style(c)
 	c.SetTheme(&style.ui)
 	window := desktop(c, style)

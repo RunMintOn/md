@@ -26,17 +26,30 @@ make dogfood   # 构建带 dogfood 标签的二进制，在临时目录跑脚本
 
 脚本末尾不能留下未保存的草稿（包括新建的 Diff），否则退出会停在确认面板上，进程挂住不返回。
 
+## 不打扰用户的真窗口走查（offstage）
+
+在 offstage 的虚拟显示器上跑构建版，用户在物理桌面上的实例不碰。2026-11-28 已按这套流程跑过一轮。
+
+- 先给构建版一个独立身份。拷一份 `dist/md.app`，用 `PlistBuddy` 把 `CFBundleIdentifier` 改成 `com.runminton.md-walk`、`CFBundleName` 改成 `MDWalk`，再 `codesign --force --sign -`。**不要用 `cua.getApp("md")`**：按名字会命中和安装版同 bundle id 的任何副本，本仓 `.build` 下旧副本被 LaunchServices 登记过，会直接启动那个旧版并在用户屏幕上开一个窗口。
+- 启动用 `open -n -g --env HOME=<临时目录> -a <构建版>`，`-g` 不抢焦点，独立 HOME 不动用户的 `workspace.json`。窗口有时直接落在虚拟显示器，否则 `offstage place --window <id>` 搬过去。
+- 每次 GUI 调用前后配 `offstage handoff begin/end`，窗口 id 要对得上。CUA 的 App 绑定跟着应用的前台窗口跑，**设置窗口开着时读到的 AX 树是设置窗口**，先关掉它再操作主窗口。
+- 键盘：`pressKey` 的方向键要写 `Left`/`Right`/`Up`/`Down`，写 `left` 会报 `keyNotFound`；翻页与空格不生效，滚动用 `w.scroll([x,y],"down",页数)`。`⌘B`、`⌥⌘1`、`⇧⌘.` 这类组合直接写 `cmd+b`、`cmd+alt+1`、`cmd+shift+period`。
+- 编辑器会把 Tab 吃成缩进，所以从编辑器无法用 Tab 走到顶栏，焦点环只能靠菜单键位与指针验。
+- 收尾：删掉带草稿的标签会在退出时弹确认面板，进程挂着不退；用 CUA 点 Don't Save，或先关掉脏标签。最后确认虚拟显示器上没有残留窗口。
+
 ## 真窗口走查清单
+
+2026-11-28 已用 offstage 的虚拟显示器跑过一轮，结果在 `docs/backlog.md`「真窗口走查」。下面保留仍需人工确认的部分。
 
 离屏截图能守住的不用重复看，这里只列 `ui.Tester` 覆盖不到、必须在真窗口按的：
 
-- 菜单键位逐个按：`⇧⌘[` / `⇧⌘]`、`⌃⌘←` / `⌃⌘→`、`⌥⌘1–6`、`⌥⌘0`、`⇧⌘7/8/9`、`⇧⌘.`、`⌘K`、`⌥⌘W`、`⇧⌘O`、`⇧⌘T`、`⇧⌘D`、`⇧⌘R`。带 Shift 的标点最容易在 NSMenuItem 上失配，失配的改法见 `docs/mygo.md`。
-- 标签：悬停把圆点换成叉、关闭叉的命中手感、双击改名、点别处提交、Esc 取消。
-- Format：Source / Mixed / Split 生效，Preview 与非 Markdown 文档只出状态提示、不改文本。
-- 中文输入法下的改名、`⌘B/I/K`，以及一次撤销。
-- 焦点环走顶栏、标签、编辑器、设置页签。
-- Mixed 里把 Mermaid 滚出再滚回，图高不跳。
-- 空文档、520 宽、浅色、深色各一遍。
+- 菜单键位逐个按：`⇧⌘[` / `⇧⌘]`、`⌃⌘←` / `⌃⌘→`、`⌥⌘1–6`、`⌥⌘0`、`⇧⌘7/8/9`、`⇧⌘.`、`⌘K`、`⌥⌘W`、`⇧⌘O`、`⇧⌘T`、`⇧⌘D`、`⇧⌘R`。（2026-11-28 已全部生效。）带 Shift 的标点最容易在 NSMenuItem 上失配，失配的改法见 `docs/mygo.md`。
+- 标签：悬停把圆点换成叉、关闭叉的命中手感、标签拖拽。（双击改名、点别处提交、Esc 取消、Don't Save 不入恢复栈已验。）
+- Format：Source / Mixed / Split 生效，Preview 与非 Markdown 文档只出状态提示、不改文本。（已验。）
+- 中文输入法下的改名、`⌘B/I/K`，以及一次撤销。（改名当时用 `setValue` 写入，没经过输入法。）
+- Tab 走顶栏、标签、编辑器、设置页签。已知编辑器会把 Tab 吃成缩进，从编辑器无法用 Tab 离开，见 `docs/backlog.md`「遗留」。
+- Mixed 里把 Mermaid 滚出再滚回，图高不跳。（已验，并修了一处跳转后不出图。）
+- 空文档、520 宽、浅色、深色各一遍。（浅色与深色已验，520 宽未验。）
 
 ## 写法（`dogfood.go`，`//go:build dogfood`）
 
